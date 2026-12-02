@@ -19,7 +19,7 @@ $env:WOODPECKER_BACKEND = 'local'
 $env:WOODPECKER_HEALTHCHECK = 'false'
 $env:WOODPECKER_MAX_WORKFLOWS = '1'
 $env:WOODPECKER_AGENT_LABELS = '!runner_task=desktop-windows'
-$env:WOODPECKER_BACKEND_LOCAL_ISOLATED_HOME = 'false'
+$env:WOODPECKER_BACKEND_LOCAL_ISOLATED_HOME = 'true'
 $env:WOODPECKER_BACKEND_LOCAL_TEMP_DIR = Join-Path $agent 'work'
 $env:Path = @(
   (Join-Path $root 'tools\git\cmd'),
