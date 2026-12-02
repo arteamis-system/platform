@@ -74,6 +74,40 @@ def approved_task(config, task):
     )
 
 
+def finish_blocked_desktop_release(config, token, task):
+    labels = task["labels"]
+    repo_id = task["repo_id"]
+    desktop = "arteamis-system/desktop"
+    if (
+        config["repos"].get(str(repo_id), {}).get("name") != desktop
+        or labels.get("woodpecker-ci.org/repo-full-name") != desktop
+        or task.get("name") != "release-windows"
+        or task.get("run_on") != ["success"]
+        or list(task.get("dep_status", {}).values()) != ["failure"]
+    ):
+        return
+
+    route = f"repos/{repo_id}/pipelines/{task['pipeline_number']}"
+    pipeline = request(config, token, route)
+    workflows = {workflow["name"]: workflow for workflow in pipeline["workflows"]}
+    preflight = workflows.get("release-preflight", {})
+    dependents = {"release-macos", "release-windows", "release-production"}
+    if (
+        pipeline["status"] != "running"
+        or pipeline["event"] != "manual"
+        or pipeline["branch"] != "main"
+        or pipeline.get("selected_workflow") != "release-production"
+        or workflows.keys() != dependents | {"release-preflight"}
+        or preflight.get("state") != "failure"
+        or task["dep_status"].get(str(preflight["id"])) != "failure"
+        or any(workflows[name].get("started") for name in dependents)
+    ):
+        return
+
+    request(config, token, f"{route}/cancel", "POST")
+    print(f"Desktop pipeline {pipeline['number']} stopped after release preflight failed", flush=True)
+
+
 def launch(config, task):
     task_class = task["labels"]["runner_task"]
     capacity = CAPACITY[task_class]
@@ -277,6 +311,7 @@ def reconcile(config, token, state):
         return
     available = max(0, config["max_workers"] - len(live))
     for task in queue.get("pending") or ():
+        finish_blocked_desktop_release(config, token, task)
         if available and task["id"] not in consumed and approved_task(config, task):
             launch(config, task)
             consumed.add(task["id"])
