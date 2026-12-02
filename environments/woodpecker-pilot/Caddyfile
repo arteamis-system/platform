@@ -1,0 +1,22 @@
+{
+  default_sni {$WOODPECKER_PUBLIC_HOST}
+}
+
+{$WOODPECKER_PUBLIC_HOST} {
+  tls force_automate {
+    issuer acme {
+      dir https://acme-v02.api.letsencrypt.org/directory
+      profile shortlived
+    }
+  }
+  @grpc header Content-Type application/grpc*
+  handle @grpc {
+    reverse_proxy h2c://woodpecker:9000
+  }
+  handle /__bootstrap {
+    respond "Arteamis CI proxy ready" 200
+  }
+  handle {
+    reverse_proxy woodpecker:8000
+  }
+}
