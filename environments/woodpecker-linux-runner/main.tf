@@ -32,6 +32,26 @@ variable "admin_ipv4_cidr" {
   }
 }
 
+variable "runner_profile" {
+  type        = string
+  default     = "standard"
+  description = "Resource profile requested by the trusted Woodpecker workflow"
+
+  validation {
+    condition     = contains(["standard", "disk-heavy", "compute-heavy"], var.runner_profile)
+    error_message = "Select standard, disk-heavy or compute-heavy."
+  }
+}
+
+locals {
+  profiles = {
+    standard      = { instance_type = "m6i.large", disk_gib = 50 }
+    disk-heavy    = { instance_type = "m6i.large", disk_gib = 100 }
+    compute-heavy = { instance_type = "m6i.xlarge", disk_gib = 100 }
+  }
+  profile = local.profiles[var.runner_profile]
+}
+
 data "aws_subnet" "ci" {
   id = var.subnet_id
 }
@@ -58,7 +78,7 @@ resource "aws_vpc_security_group_egress_rule" "runner" {
 
 resource "aws_instance" "runner" {
   ami                                  = var.ami_id
-  instance_type                        = "m6i.large"
+  instance_type                        = local.profile.instance_type
   subnet_id                            = var.subnet_id
   associate_public_ip_address          = true
   vpc_security_group_ids               = [aws_security_group.runner.id]
@@ -70,14 +90,19 @@ resource "aws_instance" "runner" {
   }
 
   root_block_device {
-    volume_size           = 50
+    volume_size           = local.profile.disk_gib
     volume_type           = "gp3"
     encrypted             = true
     delete_on_termination = true
   }
 
-  user_data = file("${path.module}/bootstrap.sh")
-  tags      = { Name = "arteamis-woodpecker-linux-pilot" }
+  user_data = templatefile("${path.module}/bootstrap.sh", {
+    runner_profile = var.runner_profile
+  })
+  tags = {
+    Name          = "arteamis-woodpecker-linux-pilot"
+    RunnerProfile = var.runner_profile
+  }
 
   depends_on = [aws_vpc_security_group_egress_rule.runner, aws_vpc_security_group_ingress_rule.ssh]
 }
