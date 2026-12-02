@@ -1,0 +1,24 @@
+when:
+  - event: push
+    branch: infra/woodpecker-pilot
+
+labels:
+  platform: linux/amd64
+  qualification: linux-pilot
+  runner_task: checks
+
+steps:
+  - name: dispatcher-syntax
+    image: python:3.12-bookworm
+    commands:
+      - python -m py_compile environments/woodpecker-linux-runner/dispatch.py environments/woodpecker-linux-runner/r2-cache.py
+      - python -m json.tool environments/woodpecker-linux-runner/capacity.json > /dev/null
+  - name: terraform
+    image: hashicorp/terraform:1.9.8
+    commands:
+      - terraform fmt -check environments/woodpecker-pilot
+      - terraform fmt -check environments/woodpecker-linux-runner
+      - terraform -chdir=environments/woodpecker-pilot init -backend=false -input=false
+      - terraform -chdir=environments/woodpecker-pilot validate -no-color
+      - terraform -chdir=environments/woodpecker-linux-runner init -backend=false -input=false
+      - terraform -chdir=environments/woodpecker-linux-runner validate -no-color

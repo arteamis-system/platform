@@ -43,14 +43,8 @@ variable "runner_task" {
 }
 
 locals {
-  task_capacity = {
-    checks        = { instance_type = "t3.medium", disk_gib = 30 }
-    web-test      = { instance_type = "m6i.large", disk_gib = 50 }
-    backend-test  = { instance_type = "m6i.large", disk_gib = 50 }
-    backend-image = { instance_type = "m6i.xlarge", disk_gib = 80 }
-    android-build = { instance_type = "m6i.xlarge", disk_gib = 100 }
-  }
-  capacity = local.task_capacity[var.runner_task]
+  task_capacity = jsondecode(file("${path.module}/capacity.json"))
+  capacity      = local.task_capacity[var.runner_task]
 }
 
 data "aws_subnet" "ci" {

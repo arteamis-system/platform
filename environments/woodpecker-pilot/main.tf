@@ -108,6 +108,29 @@ resource "aws_key_pair" "admin" {
   public_key = var.admin_public_key
 }
 
+resource "aws_iam_role" "server_ssm" {
+  name = "arteamis-woodpecker-ssm"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "ec2.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "server_ssm" {
+  role       = aws_iam_role.server_ssm.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_instance_profile" "server_ssm" {
+  name = "arteamis-woodpecker-ssm"
+  role = aws_iam_role.server_ssm.name
+}
+
 resource "aws_instance" "server" {
   ami                         = var.ami_id
   instance_type               = "t3.small"
@@ -115,6 +138,7 @@ resource "aws_instance" "server" {
   subnet_id                   = aws_subnet.public.id
   vpc_security_group_ids      = [aws_security_group.server.id]
   key_name                    = aws_key_pair.admin.key_name
+  iam_instance_profile        = aws_iam_instance_profile.server_ssm.name
 
   credit_specification {
     cpu_credits = "standard"
@@ -129,6 +153,11 @@ resource "aws_instance" "server" {
     volume_type           = "gp3"
     encrypted             = true
     delete_on_termination = true
+  }
+
+  # EC2 reports a public address after the separately managed Elastic IP is attached.
+  lifecycle {
+    ignore_changes = [associate_public_ip_address]
   }
 
   user_data = file("${path.module}/bootstrap.sh")
