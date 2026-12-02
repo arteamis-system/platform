@@ -70,6 +70,7 @@ def approved_task(config, task):
         and event in {"pull_request", "push", "manual"}
         and task_class in repo["classes"]
         and task_class in CAPACITY
+        and event in repo.get("class_events", {}).get(task_class, ("pull_request", "push", "manual"))
     )
 
 
