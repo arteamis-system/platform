@@ -31,7 +31,11 @@ A worker receives one workflow. The guest deadline, dispatcher reconciliation, i
 
 For compilation cache, `r2-cache.py` in the Linux runner directory restores an SHA-256-verified snapshot from a private Cloudflare R2 bucket into an empty local cache directory. A trusted writer replaces `cache/<target>/latest.tar.gz` in that bucket after the build. Each target holds one object. Pass the dedicated R2 endpoint and scope-limited credentials through the runner environment, and stop sccache before archiving its local directory.
 
-Run macOS packaging on a Mac with native ARM64 Node and the pinned Xcode/Metal toolchain. Constrain any local-backend agent to the pilot repository and trusted tags. Windows requires a Windows guest or VM with compatible tools. Woodpecker v3.21.0 publishes a Windows AMD64 agent. Qualification must verify execution before using it via emulation on Windows ARM64.
+Run macOS packaging on Mac mini 2 with native ARM64 Node and the pinned Xcode and Metal toolchain. Scope the native Desktop agents to the Desktop repository and manual runs on `main`.
+
+Use one disposable Windows x64 EC2 instance for both MSVC targets. The tested profile uses Windows Server 2025 on `m6a.2xlarge` with 8 vCPUs, 32 GiB of RAM and a 100 GiB encrypted gp3 root volume. Run [install-windows-toolchain.ps1](../woodpecker-linux-runner/install-windows-toolchain.ps1) and check that `C:/ArteamisCI/toolchain.status` reads `ready`. The script installs the x64 and ARM64 tools and Clang for ARM64 assembly. Configure [run-windows-agent.ps1](../woodpecker-linux-runner/run-windows-agent.ps1) with the native Windows AMD64 agent and an ephemeral token. Keep compiler cache credentials in the runner's private `C:/ArteamisCI/r2-cache/.env`.
+
+Run the `staging-windows` workflow on `main` and verify the SHA-256 of each EXE before ending the instance. Runtime tests need native Windows x64 and native Windows ARM64. Set `DeleteOnTermination` on the Windows root volume and set guest shutdown behavior to terminate. Verify both the instance and volume were removed after collecting the artifacts. Windows provisioning is explicit during qualification. The automatic dispatcher serves the Linux classes.
 
 - [Woodpecker GitHub configuration](https://woodpecker-ci.org/docs/administration/configuration/forges/github)
 - [Woodpecker agent configuration](https://woodpecker-ci.org/docs/administration/configuration/agent)
