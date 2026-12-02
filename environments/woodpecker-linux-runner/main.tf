@@ -38,7 +38,7 @@ variable "runner_task" {
 
   validation {
     condition     = contains(keys(local.task_capacity), var.runner_task)
-    error_message = "Select checks, web-test, backend-test, backend-image or android-build."
+    error_message = "Select a runner task defined in capacity.json."
   }
 }
 
