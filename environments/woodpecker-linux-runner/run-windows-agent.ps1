@@ -21,6 +21,10 @@ $env:WOODPECKER_MAX_WORKFLOWS = '1'
 $env:WOODPECKER_AGENT_LABELS = '!runner_task=desktop-windows'
 $env:WOODPECKER_BACKEND_LOCAL_ISOLATED_HOME = 'true'
 $env:WOODPECKER_BACKEND_LOCAL_TEMP_DIR = Join-Path $agent 'work'
+foreach ($name in @('USERPROFILE', 'APPDATA', 'LOCALAPPDATA')) {
+  $value = [Environment]::GetEnvironmentVariable($name)
+  if ($value) { [Environment]::SetEnvironmentVariable("ARTEAMIS_HOST_$name", $value) }
+}
 $env:Path = @(
   (Join-Path $root 'tools\git\cmd'),
   (Join-Path $root 'tools\node-v24.10.0-win-x64'),
