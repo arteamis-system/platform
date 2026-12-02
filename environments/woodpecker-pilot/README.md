@@ -6,22 +6,24 @@ Run `terraform init`, `terraform validate` and `terraform plan` with a verified 
 
 After EC2 launch, copy Caddyfile, start-proxy.sh and start-server.sh to `/opt/woodpecker`. Run start-proxy.sh with the public host and verify `/__bootstrap` over HTTPS. Install an operator-provided `server.env` on the VM with mode 0600 and start the server. Set the canonical host with `WOODPECKER_HOST`, enable the GitHub forge with `WOODPECKER_GITHUB=true`, set OAuth client ID and secret, set `WOODPECKER_OPEN=false`, and configure the admin and agent secrets. Store the OAuth secret and agent credentials on the host outside Terraform state. Activate the pilot repository before any product repository. Use the installed server to register agents and obtain per-agent tokens.
 
-The [Linux runner stack](../woodpecker-linux-runner/) provisions one VM in the CI subnet. Select the profile with Terraform's `runner_profile` variable and declare the same profile in the workflow.
+The [Linux runner stack](../woodpecker-linux-runner/) provisions one VM in the CI subnet. A trusted workflow declares its `runner_task`. The launcher passes that name to Terraform, and Terraform selects compute and storage.
 
-| Profile | EC2 type | vCPU | RAM | Encrypted gp3 root |
+| Task | EC2 type | vCPU | RAM | Encrypted gp3 root |
 | --- | --- | ---: | ---: | ---: |
-| `standard` | m6i.large | 2 | 8 GiB | 50 GiB |
-| `disk-heavy` | m6i.large | 2 | 8 GiB | 100 GiB |
-| `compute-heavy` | m6i.xlarge | 4 | 16 GiB | 100 GiB |
+| `checks` for formatting, lint and small checks | t3.medium | 2 | 4 GiB | 30 GiB |
+| `web-test` for one test shard | m6i.large | 2 | 8 GiB | 50 GiB |
+| `backend-test` with services | m6i.large | 2 | 8 GiB | 50 GiB |
+| `backend-image` for a container image build | m6i.xlarge | 4 | 16 GiB | 80 GiB |
+| `android-build` for Gradle, SDK and NDK | m6i.xlarge | 4 | 16 GiB | 100 GiB |
 
 ```yaml
 labels:
   qualification: linux-pilot
   platform: linux/amd64
-  runner_profile: disk-heavy
+  runner_task: android-build
 ```
 
-The job image tag selects the build environment. The workflow label selects VM capacity. The runner requires both the pilot and profile labels. Supply the root-only `agent.env` on the VM after launch. Upload build outputs and a checksum before the workflow exits. The agent accepts one workflow, then powers off. The 90-minute guest timer handles idle and failed runs. AWS terminates the instance on guest shutdown and deletes its root volume. Verify termination and EBS deletion after the canary.
+The same task can use different container image versions. Its CPU, RAM and disk remain centrally maintained by the runner configuration. Record peak space, peak memory and build time on the first live runs, then adjust the sizing table. The runner requires both the pilot and task labels. Supply the root-only `agent.env` on its VM after launch. Upload build outputs and a checksum before the workflow exits. The agent accepts one workflow, then powers off. The 90-minute guest timer handles idle and failed runs. AWS terminates the instance on guest shutdown and deletes its root volume. Verify termination and EBS deletion after the canary.
 
 Terraform prepares these choices for an operator to provision. Queue-driven launch and an AWS-side reaper still need live qualification before unattended use.
 

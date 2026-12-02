@@ -32,24 +32,25 @@ variable "admin_ipv4_cidr" {
   }
 }
 
-variable "runner_profile" {
+variable "runner_task" {
   type        = string
-  default     = "standard"
-  description = "Resource profile requested by the trusted Woodpecker workflow"
+  description = "Task requested by the trusted Woodpecker workflow"
 
   validation {
-    condition     = contains(["standard", "disk-heavy", "compute-heavy"], var.runner_profile)
-    error_message = "Select standard, disk-heavy or compute-heavy."
+    condition     = contains(keys(local.task_capacity), var.runner_task)
+    error_message = "Select checks, web-test, backend-test, backend-image or android-build."
   }
 }
 
 locals {
-  profiles = {
-    standard      = { instance_type = "m6i.large", disk_gib = 50 }
-    disk-heavy    = { instance_type = "m6i.large", disk_gib = 100 }
-    compute-heavy = { instance_type = "m6i.xlarge", disk_gib = 100 }
+  task_capacity = {
+    checks        = { instance_type = "t3.medium", disk_gib = 30 }
+    web-test      = { instance_type = "m6i.large", disk_gib = 50 }
+    backend-test  = { instance_type = "m6i.large", disk_gib = 50 }
+    backend-image = { instance_type = "m6i.xlarge", disk_gib = 80 }
+    android-build = { instance_type = "m6i.xlarge", disk_gib = 100 }
   }
-  profile = local.profiles[var.runner_profile]
+  capacity = local.task_capacity[var.runner_task]
 }
 
 data "aws_subnet" "ci" {
@@ -78,30 +79,37 @@ resource "aws_vpc_security_group_egress_rule" "runner" {
 
 resource "aws_instance" "runner" {
   ami                                  = var.ami_id
-  instance_type                        = local.profile.instance_type
+  instance_type                        = local.capacity.instance_type
   subnet_id                            = var.subnet_id
   associate_public_ip_address          = true
   vpc_security_group_ids               = [aws_security_group.runner.id]
   key_name                             = var.key_name
   instance_initiated_shutdown_behavior = "terminate"
 
+  dynamic "credit_specification" {
+    for_each = var.runner_task == "checks" ? [1] : []
+    content {
+      cpu_credits = "standard"
+    }
+  }
+
   metadata_options {
     http_tokens = "required"
   }
 
   root_block_device {
-    volume_size           = local.profile.disk_gib
+    volume_size           = local.capacity.disk_gib
     volume_type           = "gp3"
     encrypted             = true
     delete_on_termination = true
   }
 
   user_data = templatefile("${path.module}/bootstrap.sh", {
-    runner_profile = var.runner_profile
+    runner_task = var.runner_task
   })
   tags = {
-    Name          = "arteamis-woodpecker-linux-pilot"
-    RunnerProfile = var.runner_profile
+    Name       = "arteamis-woodpecker-linux-pilot"
+    RunnerTask = var.runner_task
   }
 
   depends_on = [aws_vpc_security_group_egress_rule.runner, aws_vpc_security_group_ingress_rule.ssh]

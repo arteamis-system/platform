@@ -6,4 +6,4 @@ systemd-run --unit=woodpecker-expire --on-active=90min /usr/bin/systemctl powero
 dnf install -y docker
 systemctl enable --now docker
 install -d -m 0700 /opt/woodpecker-agent
-printf '%s\n' '${runner_profile}' > /opt/woodpecker-agent/profile
+printf '%s\n' '${runner_task}' > /opt/woodpecker-agent/task
