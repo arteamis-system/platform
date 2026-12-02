@@ -25,7 +25,7 @@ test -r "$cache_config"
 scratch=$(mktemp -d /tmp/arteamis-build-cache.XXXXXX)
 export SCCACHE_DIR="$scratch/cache"
 export SCCACHE_SERVER_UDS="$scratch/sccache.sock"
-export SCCACHE_CACHE_SIZE=1G
+export SCCACHE_CACHE_SIZE="${SCCACHE_CACHE_SIZE:-1G}"
 # Some release crates compile for longer than the daemon's default idle timeout.
 export SCCACHE_IDLE_TIMEOUT=0
 export RUSTC_WRAPPER="$sccache_binary"
