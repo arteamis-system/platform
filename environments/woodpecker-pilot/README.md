@@ -11,7 +11,7 @@ The [Linux runner stack](../woodpecker-linux-runner/) provisions one VM in the C
 | Task | EC2 type | vCPU | RAM | Encrypted gp3 root |
 | --- | --- | ---: | ---: | ---: |
 | `checks` for formatting, lint and small checks | t3.medium | 2 | 4 GiB | 30 GiB |
-| `web-test` for one test shard | m6i.large | 2 | 8 GiB | 50 GiB |
+| `web-test` for browser and coverage tests | m6i.xlarge | 4 | 16 GiB | 50 GiB |
 | `backend-test` with services | m6i.large | 2 | 8 GiB | 50 GiB |
 | `backend-image` for a container image build | m6i.xlarge | 4 | 16 GiB | 80 GiB |
 | `android-build` for Gradle, SDK and NDK | m6i.xlarge | 4 | 16 GiB | 100 GiB |
