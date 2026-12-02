@@ -1,0 +1,12 @@
+[Unit]
+Description=Provision approved Arteamis Woodpecker EC2 workers
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/woodpecker/dispatcher
+Environment=AWS_PAGER=
+UMask=0077
+TimeoutStartSec=300
+ExecStart=/usr/bin/python3 /opt/woodpecker/dispatcher/dispatch.py /opt/woodpecker/dispatcher/config.json
