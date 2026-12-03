@@ -68,7 +68,7 @@ def approved_task(config, task):
         and labels.get(REPO_LABEL) == str(task["repo_id"])
         and labels.get("qualification") == "linux-pilot"
         and labels.get("platform") == "linux/amd64"
-        and event in {"pull_request", "push", "manual"}
+        and event in {"pull_request", "pull_request_metadata", "push", "manual"}
         and task_class in repo["classes"]
         and task_class in CAPACITY
         and event in repo.get("class_events", {}).get(task_class, ("pull_request", "push", "manual"))
