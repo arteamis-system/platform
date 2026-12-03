@@ -126,6 +126,8 @@ if ($task) {{
   if ((Get-ScheduledTaskInfo -TaskName '{name}').LastRunTime.Year -gt 2000) {{ 'started' }}
   else {{ 'registered' }}
 }}
+# A missing Windows task is a normal first-boot observation.
+exit 0
 """)
 
 
