@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Build and qualify the EC2 request for the approved Desktop Windows workflow."""
 import argparse
-import base64
 import hashlib
 import json
 import os
@@ -89,7 +88,8 @@ def launch_request(profile, task, subnet, public_key, upload_url):
         }}],
         "TagSpecifications": [{"ResourceType": "instance",
                                "Tags": [{"Key": key, "Value": value} for key, value in tags.items()]}],
-        "UserData": base64.b64encode(user_data.encode()).decode(),
+        # Botocore encodes EC2 UserData before sending the request.
+        "UserData": user_data,
     }
 
 

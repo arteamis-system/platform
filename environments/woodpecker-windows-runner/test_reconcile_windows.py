@@ -97,6 +97,7 @@ class WindowsLifecycleTest(unittest.TestCase):
 
     def test_one_worker_starts_and_retires_with_verified_disk_cleanup(self):
         self.run_tick()
+        self.assertTrue(self.ec2.run_instances.call_args.kwargs["UserData"].startswith("<powershell>"))
         self.queue["pending"].append(task(19, "67"))
         # The AWS list can lag behind a successful RunInstances response.
         self.run_tick()
