@@ -114,7 +114,10 @@ class WindowsLifecycleTest(unittest.TestCase):
         self.assertEqual(scheduled.call_args.args[1], "ArteamisCI-Woodpecker")
         self.assertTrue(commands.called)
         self.assertTrue((self.state / f"{self.instance}.known_hosts").read_bytes().startswith(b"192.0.2.3 ssh-ed25519 "))
-        self.assertNotIn("release/windows-signing.ps1", [call.args[2] for call in copied.call_args_list])
+        destinations = {call.args[2] for call in copied.call_args_list}
+        self.assertIn("r2-cache/r2-cache.py", destinations)
+        self.assertIn("r2-cache/.env", destinations)
+        self.assertNotIn("release/windows-signing.ps1", destinations)
         registration = next(body for route, method, body in self.calls if (route, method) == ("agents", "POST"))
         self.assertEqual(registration["filters"]["desktop_pipeline"], "18-r")
         self.queue = {}

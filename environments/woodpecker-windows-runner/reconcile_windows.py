@@ -156,6 +156,7 @@ def activate(config, api, ec2, path, receipt, ssh, agents):
         powershell(ssh, r"New-Item -Type Directory -Force C:\ArteamisCI\woodpecker-agent,C:\ArteamisCI\r2-cache,C:\ArteamisCI\release | Out-Null")
         transfer(ssh, pathlib.Path(config["agent_binary"]), "woodpecker-agent/woodpecker-agent.exe")
         transfer(ssh, TOOLS / "run-windows-agent.ps1", "woodpecker-agent/run-windows-agent.ps1")
+        transfer(ssh, TOOLS / "r2-cache.py", "r2-cache/r2-cache.py")
         transfer(ssh, private_file(config["cache_env"]), "r2-cache/.env")
         if receipt["channel"] == "production":
             transfer(ssh, private_file(config["signing_script"]), "release/windows-signing.ps1")
