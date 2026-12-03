@@ -12,13 +12,20 @@ steps:
     image: python:3.12-bookworm
     commands:
       - python -m py_compile environments/woodpecker-linux-runner/dispatch.py environments/woodpecker-linux-runner/r2-cache.py
+      - python -m py_compile environments/woodpecker-windows-runner/launch.py environments/woodpecker-windows-runner/reconcile_windows.py
+      - python -m unittest discover -s environments/woodpecker-linux-runner
+      - python -m unittest discover -s environments/woodpecker-windows-runner
       - python -m json.tool environments/woodpecker-linux-runner/capacity.json > /dev/null
   - name: terraform
     image: hashicorp/terraform:1.9.8
     commands:
       - terraform fmt -check environments/woodpecker-pilot
       - terraform fmt -check environments/woodpecker-linux-runner
+      - terraform fmt -check environments/woodpecker-windows-runner
       - terraform -chdir=environments/woodpecker-pilot init -backend=false -input=false
       - terraform -chdir=environments/woodpecker-pilot validate -no-color
       - terraform -chdir=environments/woodpecker-linux-runner init -backend=false -input=false
       - terraform -chdir=environments/woodpecker-linux-runner validate -no-color
+      - terraform -chdir=environments/woodpecker-windows-runner init -backend=false -input=false
+      - terraform -chdir=environments/woodpecker-windows-runner validate -no-color
+      - terraform -chdir=environments/woodpecker-windows-runner test -no-color

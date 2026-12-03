@@ -8,6 +8,7 @@ import hashlib
 import json
 import pathlib
 import subprocess
+import sys
 import urllib.error
 import urllib.request
 
@@ -67,7 +68,7 @@ def approved_task(config, task):
         and labels.get(REPO_LABEL) == str(task["repo_id"])
         and labels.get("qualification") == "linux-pilot"
         and labels.get("platform") == "linux/amd64"
-        and event in {"pull_request", "push", "manual"}
+        and event in {"pull_request", "pull_request_metadata", "push", "manual"}
         and task_class in repo["classes"]
         and task_class in CAPACITY
         and event in repo.get("class_events", {}).get(task_class, ("pull_request", "push", "manual"))
@@ -336,7 +337,13 @@ def main():
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (state / "dispatch.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        reconcile(config, token_path.read_text().strip(), state)
+        token = token_path.read_text().strip()
+        reconcile(config, token, state)
+        if config.get("windows_runner"):
+            sys.path.insert(0, str(pathlib.Path(config["windows_runner"]["directory"]).resolve()))
+            from reconcile_windows import reconcile_windows
+
+            reconcile_windows(config, state / "windows", lambda *args: request(config, token, *args))
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ import re
 import subprocess
 import tarfile
 import tempfile
+import time
 
 
 MAX_ARCHIVE = 2 * 1024**3
@@ -41,7 +42,9 @@ def storage(settings, command, *options, allow_missing=False):
     if result.returncode:
         if allow_missing and re.search(r"\((NoSuchKey|NotFound|404)\)", result.stderr):
             return None
-        raise RuntimeError(f"R2 {command} failed with exit {result.returncode}")
+        category = re.search(r"\(([A-Za-z0-9_]{1,40})\) when calling", result.stderr)
+        suffix = f" ({category.group(1)})" if category else ""
+        raise RuntimeError(f"R2 {command} failed with exit {result.returncode}{suffix}")
     return json.loads(result.stdout) if result.stdout.strip() else {}
 
 
@@ -83,15 +86,27 @@ def save(settings, bucket, key, cache, temporary):
 def restore(settings, bucket, key, cache, temporary):
     if cache.exists() and (not cache.is_dir() or any(cache.iterdir())):
         raise ValueError("Restore into an empty cache directory on the runner")
-    head = storage(settings, "head-object", "--bucket", bucket, "--key", key, allow_missing=True)
-    if head is None:
-        print(f"Cache cold on R2: {key}")
-        return
-    if head["ContentLength"] > MAX_ARCHIVE:
-        raise ValueError("R2 cache archive exceeds 2 GiB")
     archive = temporary / "latest.tar.gz"
-    result = storage(settings, "get-object", "--bucket", bucket, "--key", key,
-                     "--if-match", head["ETag"], str(archive))
+    for attempt in range(2):
+        head = storage(settings, "head-object", "--bucket", bucket, "--key", key, allow_missing=True)
+        if head is None:
+            print(f"Cache cold on R2: {key}")
+            return
+        if head["ContentLength"] > MAX_ARCHIVE:
+            raise ValueError("R2 cache archive exceeds 2 GiB")
+        try:
+            result = storage(settings, "get-object", "--bucket", bucket, "--key", key,
+                             "--if-match", head["ETag"], str(archive))
+        except (RuntimeError, subprocess.TimeoutExpired) as error:
+            if attempt:
+                raise
+            # A new snapshot may have replaced the object after the HEAD request.
+            archive.unlink(missing_ok=True)
+            reason = str(error) if isinstance(error, RuntimeError) else "request timeout"
+            print(f"Retrying R2 restore for {key} after {reason}", flush=True)
+            time.sleep(2)
+        else:
+            break
     if result["Metadata"].get("format") != "1" or digest(archive) != result["Metadata"].get("sha256"):
         raise ValueError("R2 cache checksum or format does not match")
     destination = temporary / "snapshot"
