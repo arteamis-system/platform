@@ -8,6 +8,7 @@ import hashlib
 import json
 import pathlib
 import subprocess
+import sys
 import urllib.error
 import urllib.request
 
@@ -336,7 +337,13 @@ def main():
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (state / "dispatch.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        reconcile(config, token_path.read_text().strip(), state)
+        token = token_path.read_text().strip()
+        reconcile(config, token, state)
+        if config.get("windows_runner"):
+            sys.path.insert(0, str(pathlib.Path(config["windows_runner"]["directory"]).resolve()))
+            from reconcile_windows import reconcile_windows
+
+            reconcile_windows(config, state / "windows", lambda *args: request(config, token, *args))
 
 
 if __name__ == "__main__":

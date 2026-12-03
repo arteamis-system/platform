@@ -47,6 +47,34 @@ uv run --no-project --isolated --with boto3 python launch.py \
 For a manually started one-job native agent, add `ARTEAMIS_WINDOWS_RUNNER_CHANNEL`
 and `ARTEAMIS_WINDOWS_RUNNER_PIPELINE` to its private `agent.env`. Copy the
 values from `desktop_channel` and `desktop_pipeline` in the queue entry.
-Apply the policy and qualify the controller's AWS identity before enabling
-automatic Windows dispatch. Activation and retirement still need to be wired
-to the controller's queue loop.
+
+## Enable Windows dispatch on the controller
+
+Deploy both runner directories as siblings in a versioned controller checkout.
+Deploy `dispatch.py` from that same revision. Use a controller Python runtime
+with `boto3` available. Keep the existing Woodpecker API token and `agent_endpoint`
+in the dispatcher's private configuration. The Windows lifecycle runs under
+the shared dispatcher lock when `windows_runner` is present.
+
+| Key in `windows_runner` | Value |
+| --- | --- |
+| `directory` | Absolute path to `environments/woodpecker-windows-runner` in the controller checkout |
+| `profile` | Private JSON file from `terraform output -json windows_runner` |
+| `ssh_key`, `ssh_public_key` | Paths to the controller Ed25519 private and public key |
+| `cache_env` | Private `.env` file with `R2_CACHE_*` values, one `key=value` per line |
+| `agent_binary`, `agent_sha256` | Verified Windows AMD64 Woodpecker agent executable and its SHA-256 |
+| `signing_script` | Optional private production PowerShell configuration for Authenticode and updater signing |
+
+Apply the IAM policy and run the dry-run entry point with the controller's AWS
+identity before enabling the Windows queue. Without a `signing_script`, the
+controller only admits staging. Production also requires a successful
+`release-preflight` in that pipeline. The controller waits for the pinned SSH
+host key, installs the qualified toolchain once, and sends a scoped one-job
+agent token. Signing configuration is transferred only on the production path.
+
+During the first live staging run, confirm the exact job ID, both uploaded EXEs
+in R2, the release of the Woodpecker agent registration, and deletion of the
+EC2 root volume. The dispatcher keeps a private receipt in its `windows`
+state subdirectory and records cleanup only after AWS confirms the volume no
+longer exists. The controller has a 50-minute readiness deadline and retires a
+worker by 170 minutes. The guest schedules shutdown at three hours as a fallback.

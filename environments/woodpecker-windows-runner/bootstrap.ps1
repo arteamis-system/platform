@@ -3,6 +3,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = 'C:\ArteamisCI'
 New-Item -ItemType Directory -Force $root | Out-Null
+icacls.exe $root /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+if ($LASTEXITCODE) { throw 'Cannot restrict the runner directory.' }
 
 $expiry = New-ScheduledTaskAction -Execute 'C:\Windows\System32\shutdown.exe' -Argument '/s /t 0 /f'
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddHours(3)
