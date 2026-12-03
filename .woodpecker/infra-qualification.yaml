@@ -18,7 +18,11 @@ steps:
     commands:
       - terraform fmt -check environments/woodpecker-pilot
       - terraform fmt -check environments/woodpecker-linux-runner
+      - terraform fmt -check environments/woodpecker-windows-runner
       - terraform -chdir=environments/woodpecker-pilot init -backend=false -input=false
       - terraform -chdir=environments/woodpecker-pilot validate -no-color
       - terraform -chdir=environments/woodpecker-linux-runner init -backend=false -input=false
       - terraform -chdir=environments/woodpecker-linux-runner validate -no-color
+      - terraform -chdir=environments/woodpecker-windows-runner init -backend=false -input=false
+      - terraform -chdir=environments/woodpecker-windows-runner validate -no-color
+      - terraform -chdir=environments/woodpecker-windows-runner test -no-color
