@@ -13,6 +13,7 @@ steps:
     commands:
       - python -m py_compile environments/woodpecker-linux-runner/dispatch.py environments/woodpecker-linux-runner/r2-cache.py
       - python -m py_compile environments/woodpecker-windows-runner/launch.py environments/woodpecker-windows-runner/reconcile_windows.py
+      - python -m unittest discover -s environments/woodpecker-linux-runner
       - python -m unittest discover -s environments/woodpecker-windows-runner
       - python -m json.tool environments/woodpecker-linux-runner/capacity.json > /dev/null
   - name: terraform
