@@ -2,7 +2,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = 'C:\ArteamisCI'
 $agent = Join-Path $root 'woodpecker-agent'
-$allowed = @('WOODPECKER_AGENT_SECRET', 'WOODPECKER_HOSTNAME', 'WOODPECKER_SERVER')
+$allowed = @('WOODPECKER_AGENT_SECRET', 'WOODPECKER_HOSTNAME', 'WOODPECKER_SERVER',
+  'ARTEAMIS_WINDOWS_RUNNER_CHANNEL', 'ARTEAMIS_WINDOWS_RUNNER_PIPELINE')
 foreach ($record in Get-Content -LiteralPath (Join-Path $agent 'agent.env')) {
   $pair = $record -split '=', 2
   if ($pair.Count -ne 2 -or $pair[0] -notin $allowed) {
@@ -19,6 +20,15 @@ $env:WOODPECKER_BACKEND = 'local'
 $env:WOODPECKER_HEALTHCHECK = 'false'
 $env:WOODPECKER_MAX_WORKFLOWS = '1'
 $env:WOODPECKER_AGENT_LABELS = '!runner_task=desktop-windows'
+if ($env:ARTEAMIS_WINDOWS_RUNNER_CHANNEL -or $env:ARTEAMIS_WINDOWS_RUNNER_PIPELINE) {
+  $channel = $env:ARTEAMIS_WINDOWS_RUNNER_CHANNEL
+  $pipeline = $env:ARTEAMIS_WINDOWS_RUNNER_PIPELINE
+  if ($channel -cnotin @('staging', 'production') -or $pipeline -cnotmatch '^[1-9][0-9]*-r[0-9]*$') {
+    throw 'Invalid Windows runner channel or pipeline attempt.'
+  }
+  $env:WOODPECKER_AGENT_LABELS += ",!desktop_channel=$channel,!desktop_pipeline=$pipeline"
+  $env:WOODPECKER_AGENT_SINGLE_WORKFLOW = 'true'
+}
 $env:WOODPECKER_BACKEND_LOCAL_ISOLATED_HOME = 'true'
 $env:WOODPECKER_BACKEND_LOCAL_TEMP_DIR = Join-Path $agent 'work'
 foreach ($name in @('USERPROFILE', 'APPDATA', 'LOCALAPPDATA')) {

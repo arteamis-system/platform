@@ -12,6 +12,7 @@ steps:
     image: python:3.12-bookworm
     commands:
       - python -m py_compile environments/woodpecker-linux-runner/dispatch.py environments/woodpecker-linux-runner/r2-cache.py
+      - python -m py_compile environments/woodpecker-windows-runner/launch.py
       - python -m json.tool environments/woodpecker-linux-runner/capacity.json > /dev/null
   - name: terraform
     image: hashicorp/terraform:1.9.8
