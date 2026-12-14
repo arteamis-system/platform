@@ -4,5 +4,8 @@
   "backend-test":  {"instance_type": "m6i.large",  "disk_gib": 50},
   "backend-qualification": {"instance_type": "m6i.4xlarge", "disk_gib": 80},
   "backend-image": {"instance_type": "m6i.xlarge", "disk_gib": 80},
+  "gol-website-release": { "instance_type": "m6i.xlarge", "disk_gib": 50 },
+  "gol-app-release": { "instance_type": "m7g.xlarge", "disk_gib": 80 },
+  "gol-platform-release": { "instance_type": "m7g.xlarge", "disk_gib": 80 },
   "android-build": {"instance_type": "m6i.xlarge", "disk_gib": 100}
 }
