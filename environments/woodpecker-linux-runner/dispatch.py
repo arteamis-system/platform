@@ -21,8 +21,9 @@ REPO_LABEL = "woodpecker-ci.org/repo-id"
 EVENT_LABEL = "woodpecker-ci.org/event"
 BRANCH_LABEL = "woodpecker-ci.org/commit-branch"
 GOL_RELEASES = {
-    "gol-app-release": ("Gol-Network/app", "GOLWoodpeckerAppRelease"),
-    "gol-platform-release": ("Gol-Network/platform", "GOLWoodpeckerPlatformRelease"),
+    "gol-website-release": ("Gol-Network/website", "GOLWoodpeckerWebsiteRelease", "linux/amd64"),
+    "gol-app-release": ("Gol-Network/app", "GOLWoodpeckerAppRelease", "linux/arm64"),
+    "gol-platform-release": ("Gol-Network/platform", "GOLWoodpeckerPlatformRelease", "linux/arm64"),
 }
 
 
@@ -67,8 +68,9 @@ def approved_task(config, task):
     task_class = labels.get("runner_task")
     event = labels.get(EVENT_LABEL)
     release = GOL_RELEASES.get(task_class)
+    platform = release[2] if release else "linux/amd64"
     if release and (
-        not config.get("release_arm64_ami")
+        (platform == "linux/arm64" and not config.get("release_arm64_ami"))
         or repo is None
         or repo["name"] != release[0]
         or event != "push"
@@ -76,7 +78,6 @@ def approved_task(config, task):
         or task.get("name") != "release-production"
     ):
         return False
-    platform = "linux/arm64" if release else "linux/amd64"
     return (
         repo is not None
         and labels.get("woodpecker-ci.org/repo-full-name") == repo["name"]
@@ -130,6 +131,7 @@ def launch(config, task):
     task_class = task["labels"]["runner_task"]
     capacity = CAPACITY[task_class]
     release = GOL_RELEASES.get(task_class)
+    architecture = release[2] if release else "linux/amd64"
     userdata = (DIRECTORY / "bootstrap.sh").read_text().replace("$" + "{runner_task}", task_class)
     launch_id = hashlib.sha256(f"{config['dispatcher']}/{task['id']}".encode()).hexdigest()
     metadata = {
@@ -143,7 +145,7 @@ def launch(config, task):
         "Event": task["labels"][EVENT_LABEL],
     }
     spec = {
-        "ImageId": config["release_arm64_ami"] if release else config["ami"],
+        "ImageId": config["release_arm64_ami"] if architecture == "linux/arm64" else config["ami"],
         "InstanceType": capacity["instance_type"],
         "MinCount": 1,
         "MaxCount": 1,
