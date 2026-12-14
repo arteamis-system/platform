@@ -19,6 +19,11 @@ ACCOUNT = "779035457064"
 COMPONENT = "woodpecker-queue"
 REPO_LABEL = "woodpecker-ci.org/repo-id"
 EVENT_LABEL = "woodpecker-ci.org/event"
+BRANCH_LABEL = "woodpecker-ci.org/commit-branch"
+GOL_RELEASES = {
+    "gol-app-release": ("Gol-Network/app", "GOLWoodpeckerAppRelease"),
+    "gol-platform-release": ("Gol-Network/platform", "GOLWoodpeckerPlatformRelease"),
+}
 
 
 def request(config, token, route, method="GET", payload=None):
@@ -61,12 +66,23 @@ def approved_task(config, task):
     repo = config["repos"].get(str(task["repo_id"]))
     task_class = labels.get("runner_task")
     event = labels.get(EVENT_LABEL)
+    release = GOL_RELEASES.get(task_class)
+    if release and (
+        not config.get("release_arm64_ami")
+        or repo is None
+        or repo["name"] != release[0]
+        or event != "push"
+        or labels.get(BRANCH_LABEL) != "main"
+        or task.get("name") != "release-production"
+    ):
+        return False
+    platform = "linux/arm64" if release else "linux/amd64"
     return (
         repo is not None
         and labels.get("woodpecker-ci.org/repo-full-name") == repo["name"]
         and labels.get(REPO_LABEL) == str(task["repo_id"])
         and labels.get("qualification") == "linux-pilot"
-        and labels.get("platform") == "linux/amd64"
+        and labels.get("platform") == platform
         and event in {"pull_request", "push", "manual"}
         and task_class in repo["classes"]
         and task_class in CAPACITY
@@ -113,6 +129,7 @@ def finish_blocked_desktop_release(config, token, task):
 def launch(config, task):
     task_class = task["labels"]["runner_task"]
     capacity = CAPACITY[task_class]
+    release = GOL_RELEASES.get(task_class)
     userdata = (DIRECTORY / "bootstrap.sh").read_text().replace("$" + "{runner_task}", task_class)
     launch_id = hashlib.sha256(f"{config['dispatcher']}/{task['id']}".encode()).hexdigest()
     metadata = {
@@ -126,7 +143,7 @@ def launch(config, task):
         "Event": task["labels"][EVENT_LABEL],
     }
     spec = {
-        "ImageId": config["ami"],
+        "ImageId": config["release_arm64_ami"] if release else config["ami"],
         "InstanceType": capacity["instance_type"],
         "MinCount": 1,
         "MaxCount": 1,
@@ -138,7 +155,7 @@ def launch(config, task):
         }],
         "KeyName": config["key_name"],
         "InstanceInitiatedShutdownBehavior": "terminate",
-        "MetadataOptions": {"HttpTokens": "required", "HttpPutResponseHopLimit": 1},
+        "MetadataOptions": {"HttpTokens": "required", "HttpPutResponseHopLimit": 2 if release else 1},
         "BlockDeviceMappings": [{
             "DeviceName": config["root_device"],
             "Ebs": {"VolumeSize": capacity["disk_gib"], "VolumeType": "gp3",
@@ -151,6 +168,8 @@ def launch(config, task):
         "UserData": base64.b64encode(userdata.encode()).decode(),
         "ClientToken": launch_id,
     }
+    if release:
+        spec["IamInstanceProfile"] = {"Name": release[1]}
     if capacity["instance_type"].startswith("t3."):
         spec["CreditSpecification"] = {"CpuCredits": "standard"}
     vm = aws("ec2", "run-instances", "--cli-input-json", json.dumps(spec))["Instances"][0]
@@ -206,10 +225,11 @@ def activate(config, token, state, vm, agents):
     if not ready:
         if existing is not None:
             request(config, token, f"agents/{existing['id']}", "DELETE")
-        agent = request(config, token, "agents", "POST", {
-            "name": agent_name,
-            "filters": {REPO_LABEL: tags(vm)["RepoId"], EVENT_LABEL: tags(vm)["Event"]},
-        })
+        vm_tags = tags(vm)
+        filters = {REPO_LABEL: vm_tags["RepoId"], EVENT_LABEL: vm_tags["Event"]}
+        if vm_tags["RunnerTask"] in GOL_RELEASES:
+            filters[BRANCH_LABEL] = "main"
+        agent = request(config, token, "agents", "POST", {"name": agent_name, "filters": filters})
         credential = agent["token"]
         if len(base64.b32decode(credential)) != 32:
             raise ValueError("Unexpected agent token format")
