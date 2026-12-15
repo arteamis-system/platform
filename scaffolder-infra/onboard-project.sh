@@ -55,7 +55,7 @@ if [ ! -f "$key_path" ]; then
 else
   echo "reusing $key_path"
 fi
-pubkey="$(cat "${key_path}.pub")"
+[ -s "${key_path}.pub" ] || die "missing public key"
 
 # ---------------------------------------------------------------------------
 step "2/6  Generate infra declaration (infra/projects/$project)"
@@ -87,7 +87,7 @@ step "4/6  Wire deploy secrets (VM_HOST/USER/SSH_KEY per component repo)"
 
 # ---------------------------------------------------------------------------
 step "5/6  Bring up the edge (Traefik + Postgres) on the VM"
-vm_ip="$(terraform -chdir="$infra_dir" output -json vm_hosts 2>/dev/null | jq -r '.production // .staging // empty')"
+vm_ip="$(terraform -chdir="$infra_dir" output -json vm_hosts 2>/dev/null | jq -r '.production // empty')"
 [ -n "$vm_ip" ] || die "no vm_hosts output — is the project applied?"
 [ -n "$cf_token_file" ] || die "pass --cf-token-file (Cloudflare token for $domain) to bring up auto-TLS edge"
 [ -n "$acme_email" ] || die "pass --acme-email for Let's Encrypt"
@@ -96,6 +96,8 @@ pg_pass="$(openssl rand -hex 24)"
 ssh -i "$key_path" -o StrictHostKeyChecking=accept-new "deploy@$vm_ip" \
   "mkdir -p /opt/$project/edge"
 scp -i "$key_path" "$here/../shared-services/docker-compose.yml" "deploy@$vm_ip:/opt/$project/edge/docker-compose.yml"
+# The local variables supply the remote compose parameters.
+# shellcheck disable=SC2087
 ssh -i "$key_path" -o StrictHostKeyChecking=accept-new "deploy@$vm_ip" bash -se <<REMOTE
 set -euo pipefail
 cd /opt/$project/edge

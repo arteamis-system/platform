@@ -1,22 +1,20 @@
 # The entire pipeline for this repository.
-# Logic lives in devsecops-playground-org/platform; this file only points at it.
+# Logic lives in arteamis-system/platform; this file only points at it.
 name: CI/CD
 
 on:
   push:
-    branches: [main, deploy/staging, deploy/prod]
+    branches: [main, deploy/prod]
   pull_request:
   workflow_dispatch:
 
 jobs:
   pipeline:
-    uses: devsecops-playground-org/platform/.github/workflows/_dispatch.yml@v1
+    uses: arteamis-system/platform/.github/workflows/_dispatch.yml@06aa504129699852db02604d0d976dce62f770ac
     permissions:
       contents: read
       packages: write
       id-token: write
       security-events: write
       issues: write
-    # The dispatcher is this org's own pinned @v1 workflow, not a third party;
-    # inheriting secrets to it is the intended design.
     secrets: inherit # nosemgrep: yaml.github-actions.security.secrets-inherit.secrets-inherit

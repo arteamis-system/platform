@@ -16,7 +16,7 @@ answer the form ──► infra/projects/<name>/   (Terraform: 1 VM/env + DNS + 
                          │
               wire-deploy-secrets.sh          (VM_HOST/USER/SSH_KEY → every repo's envs)
                          │
-                    git push deploy/staging   (the platform pipeline deploys onto the VM)
+                    review production release configuration
 ```
 
 ## 1. Generate the infra declaration
@@ -39,7 +39,7 @@ This writes `projects/novaria/{main.tf,variables.tf,backend.tf,outputs.tf,terraf
 
 **The form's questions** (see [`copier.yml`](copier.yml)): `project`, `domain`,
 `environments`, `needs_vm`, `vm_components`, `vercel_domains`, `vm_size`,
-`vm_staging_size`, `ssh_allowed_cidrs`. Frontend-only projects answer `needs_vm=false`
+`ssh_allowed_cidrs`. Frontend-only projects answer `needs_vm=false`
 and get DNS + Vercel records with no VM.
 
 ## 2. Provision
@@ -67,8 +67,7 @@ ssh-keygen -t ed25519 -f ~/.ssh/novaria-deploy -C ci-deploy@novaria -N ''
 
 It reads `terraform output vm_hosts`, finds every `novaria-*` repo whose
 `.platform.yml` says `target: vm`, and sets `VM_HOST` / `VM_USER` / `VM_SSH_KEY`
-on that repo's **environment** secrets, per environment. After it runs, deploys are
-hands-off — a push to `deploy/staging` or `deploy/prod` deploys onto the VM.
+on that repo's **production** environment only. Other hosts in Terraform output are ignored.
 
 Flags: `--user` (VM login, default `ubuntu`), `--org`, `--infra-dir`, `--dry-run`.
 Requires `gh` (authenticated, repo-admin scope), `terraform`, `jq`.

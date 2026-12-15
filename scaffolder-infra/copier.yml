@@ -27,7 +27,7 @@ domain:
 environments:
   type: json
   help: One VM is stood up per environment listed here
-  default: ["staging", "production"]
+  default: ["production"]
 
 needs_vm:
   type: bool
@@ -68,18 +68,12 @@ vm_components:
 vercel_domains:
   type: json
   help: Hostnames served by Vercel (CNAME → vercel), e.g. ["{{ domain }}","www.{{ domain }}"]
-  default: ["{{ domain }}", "www.{{ domain }}", "staging.{{ domain }}"]
+  default: ["{{ domain }}", "www.{{ domain }}"]
 
 vm_size:
   type: str
   help: Machine size for the production VM (AWS instance type / GCP machine type)
   default: "{% if vm_cloud == 'gcp' %}e2-small{% else %}t3.small{% endif %}"
-  when: "{{ needs_vm }}"
-
-vm_staging_size:
-  type: str
-  help: Machine size for the (smaller) staging VM
-  default: "{% if vm_cloud == 'gcp' %}e2-micro{% else %}t3.micro{% endif %}"
   when: "{{ needs_vm }}"
 
 ssh_allowed_cidrs:

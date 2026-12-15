@@ -11,8 +11,7 @@ test:
   coverage_min: {{ coverage_min }}
   ai_review: {{ ai_review | lower }}
 {%- if tester_agent %}
-  # The autonomous tester. Read-only against staging, hard-bounded by
-  # iterations, wall-clock and spend — whichever ceiling is hit first ends a run.
+  # Optional read-only monitor.
   tester_agent:
     enabled: true
     scope:
@@ -20,12 +19,6 @@ test:
       mutating: false
     slo:
       latency_p95_ms: {{ slo_p95_ms }}
-    soak:
-      enabled: true
-      iterations: 20
-      budget_minutes: 10
-      token_budget_usd: 3
-      gate_on: [functional_high, latency_p95_slo]
     monitor:
       enabled: true
       schedule: "{{ monitor_schedule }}"
@@ -59,9 +52,6 @@ deploy:
 {%- endif %}
 {%- if target != 'none' %}
   environments:
-    staging:
-      branch: deploy/staging
-      url: https://{{ component }}.staging.{{ domain }}
     production:
       branch: deploy/prod
       url: https://{{ component }}.{{ domain }}

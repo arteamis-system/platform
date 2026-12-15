@@ -70,7 +70,7 @@ outputs:
   soak_gate_on:           { description: Finding classes that block,    value: "${{ steps.parse.outputs.soak_gate_on }}" }
   monitor_enabled:        { description: Scheduled monitor opted in,    value: "${{ steps.parse.outputs.monitor_enabled }}" }
   monitor_schedule:       { description: Monitor cron,                  value: "${{ steps.parse.outputs.monitor_schedule }}" }
-  monitor_target:         { description: staging | live_readonly,       value: "${{ steps.parse.outputs.monitor_target }}" }
+  monitor_target:         { description: Explicit monitoring target,       value: "${{ steps.parse.outputs.monitor_target }}" }
   should_soak:            { description: 'true when the soak gate runs', value: "${{ steps.parse.outputs.should_soak }}" }
 
   # --- findings routing (TRD §8) ---

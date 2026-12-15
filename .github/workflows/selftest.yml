@@ -124,6 +124,24 @@ jobs:
           grep -qx 'registry_user=deploy-bot' /tmp/out.env
           grep -qx 'image=ghcr.io/devsecops-playground-org/tasmil-ai' /tmp/out.env
 
+      - name: Legacy staging pushes and dispatches cannot deploy
+        env:
+          MANIFEST: /tmp/service.yml
+          REF_NAME: deploy/staging
+          REPO: arteamis-system/backend
+        run: |
+          export GITHUB_OUTPUT=/tmp/retired.env GITHUB_STEP_SUMMARY=/tmp/summary.md
+          : >"$GITHUB_OUTPUT"
+          EVENT_NAME=push ./actions/load-manifest/parse.sh
+          grep -qx 'environment=' "$GITHUB_OUTPUT"
+          grep -qx 'should_build=false' "$GITHUB_OUTPUT"
+          grep -qx 'should_deploy=false' "$GITHUB_OUTPUT"
+          grep -qx 'should_soak=false' "$GITHUB_OUTPUT"
+          if EVENT_NAME=workflow_dispatch DISPATCH_ENVIRONMENT=staging ./actions/load-manifest/parse.sh; then
+            echo "::error::retired environment accepted"
+            exit 1
+          fi
+
       - name: A pull request never deploys
         env:
           MANIFEST: /tmp/service.yml

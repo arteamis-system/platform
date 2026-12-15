@@ -7,6 +7,8 @@
 
 _subdirectory: template
 _min_copier_version: "9.0.0"
+_exclude:
+  - "{{ '.github/workflows/monitor.yml*' if not tester_agent or monitor_target != 'live_readonly' else '' }}"
 
 project:
   type: str
@@ -68,7 +70,7 @@ http_port:
 
 tester_agent:
   type: bool
-  help: Enable the autonomous tester agent (soak gate + scheduled monitor)?
+  help: Enable scheduled read-only production monitoring?
   default: false
 
 monitor_schedule:
@@ -80,8 +82,8 @@ monitor_schedule:
 monitor_target:
   type: str
   help: What the monitor probes
-  choices: [staging, live_readonly]
-  default: staging
+  choices: [live_readonly]
+  default: live_readonly
   when: "{{ tester_agent }}"
 
 slo_p95_ms:
