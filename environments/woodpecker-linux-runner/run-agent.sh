@@ -20,3 +20,9 @@ docker run --rm --name woodpecker-agent \
   -e "WOODPECKER_AGENT_LABELS=!qualification=linux-pilot,!runner_task=$task" \
   -v /var/run/docker.sock:/var/run/docker.sock \
   woodpeckerci/woodpecker-agent:v3.21.0 agent
+# Keep tmpfs available for the controller's SSH pickup. The worker expiry timer
+# remains armed. Errors still take the EXIT trap and terminate immediately.
+if [[ $task == backend-image ]]; then
+  trap - EXIT
+  systemd-run --unit=backend-receipt-expire --on-active=5min /usr/bin/systemctl poweroff
+fi

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Provision short-lived Docker workers for the approved Woodpecker CI queue."""
+import backend_cd
 import argparse
 import base64
 import datetime
@@ -303,6 +304,16 @@ def activate(config, token, state, vm, agents):
         config_data = (f"WOODPECKER_AGENT_SECRET={credential}\n"
                        f"WOODPECKER_SERVER={config['agent_endpoint']}\n"
                        f"WOODPECKER_HOSTNAME={agent_name}\n")
+        metadata = tags(vm)
+        if metadata.get("RunnerTask") in backend_cd.ROLES:
+            try:
+                config_data += backend_cd.provision(
+                    lambda route: request(config, token, route), metadata, ssh, agent["id"])
+            except (backend_cd.Denied, OSError, ValueError, LookupError, TypeError,
+                    subprocess.SubprocessError):
+                print(f"Backend admission denied for {identity}", flush=True)
+                request(config, token, f"agents/{agent['id']}", "DELETE")
+                return
         subprocess.run(
             ssh + ["sudo -n install -m 0600 /dev/stdin /opt/woodpecker-agent/agent.env"],
             input=config_data.encode(), timeout=20, check=True,
@@ -371,6 +382,22 @@ def reconcile(config, token, state):
         assigned = any(agent["name"] == f"{COMPONENT}-{identity}" and agent["id"] in working_agents
                        for agent in agents)
         superseded = tags(vm)["QueueTask"] not in queued_ids and not assigned
+        # The image guest stays up briefly after its one workflow, so collect before retirement.
+        if (state_name == "running" and superseded and tags(vm).get("RunnerTask") == "backend-image"
+                and tags(vm).get("AgentStarted") == "yes" and age < datetime.timedelta(minutes=90)):
+            try:
+                agent, = [a for a in agents if a["name"] == f"{COMPONENT}-{identity}"]
+                ssh = worker_ssh(config, state, vm)
+                if not ssh:
+                    continue
+                backend_cd.collect(lambda route: request(config, token, route),
+                                   tags(vm), ssh, agent["id"])
+            except (backend_cd.Denied, OSError, ValueError, LookupError, TypeError,
+                    subprocess.SubprocessError):
+                print(f"Backend receipt unavailable for {identity}", flush=True)
+                continue
+            aws("ec2", "terminate-instances", "--instance-ids", identity)
+            continue
         if age >= datetime.timedelta(minutes=100) or (superseded and age >= datetime.timedelta(minutes=3)):
             aws("ec2", "terminate-instances", "--instance-ids", identity)
             print(f"Requested retirement for {identity}", flush=True)
@@ -384,6 +411,9 @@ def reconcile(config, token, state):
                 if not all(
                     task["labels"].get(key[1:]) == value for key, value in agent_filters(metadata).items()
                 ):
+                    continue
+            if metadata.get("RunnerTask") == "backend-release":
+                if not backend_cd.available(metadata["PipelineNumber"]):
                     continue
             activate(config, token, state, vm, agents)
     terminating_ids = {vm["InstanceId"] for vm in managed if vm["State"]["Name"] != "terminated"}
@@ -408,6 +438,9 @@ def reconcile(config, token, state):
     available = max(0, config["max_workers"] - len(live))
     for task in queue.get("pending") or ():
         finish_blocked_desktop_release(config, token, task)
+        if task.get("labels", {}).get("runner_task") == "backend-release":
+            if not backend_cd.available(str(task.get("pipeline_number"))):
+                continue
         if available and task["id"] not in consumed and approved_task(config, task, token):
             launch(config, task)
             consumed.add(task["id"])

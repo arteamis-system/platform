@@ -121,7 +121,7 @@ class Routing(unittest.TestCase):
         responses = {"queue/info": {"pending": [task]}, "agents": [], "repos/3/pipelines/17": pipeline}
         with TemporaryDirectory() as state, patch.object(d, "instances", return_value=[vm]), \
                 patch.object(d, "request", side_effect=lambda c, t, route: responses[route]), \
-                patch.object(d, "activate") as activate, patch.object(d, "aws") as aws:
+                patch.object(d.backend_cd, "available", return_value=True), patch.object(d, "activate") as activate, patch.object(d, "aws") as aws:
             pipeline["status"] = "killed"
             d.reconcile(config, "fixture", Path(state))
             activate.assert_not_called()
