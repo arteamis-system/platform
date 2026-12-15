@@ -22,7 +22,7 @@ on:
   workflow_call:
     inputs:
       origin:
-        description: Which Arteamis website the app opens
+        description: Only the production website is supported
         type: string
         default: production
       signing:
@@ -45,12 +45,12 @@ concurrency:
 
 env:
   PNPM_VERSION: "11.17.0"
-  ARTEAMIS_APP_ORIGIN: ${{ inputs.origin == 'production' && 'https://app.arteamis.space' || 'https://app.staging.arteamis.space' }}
+  ARTEAMIS_APP_ORIGIN: https://app.arteamis.space
 
 jobs:
   internal:
     name: Package an internal (ad-hoc signed) pre-release
-    if: github.ref == 'refs/heads/main' && inputs.signing == 'internal-unsigned'
+    if: github.ref == 'refs/heads/main' && inputs.origin == 'production' && inputs.signing == 'internal-unsigned'
     runs-on: macos-15
     timeout-minutes: 60
     permissions:
@@ -141,7 +141,7 @@ jobs:
 
   release:
     name: Sign, notarise and package
-    if: github.ref == 'refs/heads/main' && inputs.signing == 'developer-id'
+    if: github.ref == 'refs/heads/main' && inputs.origin == 'production' && inputs.signing == 'developer-id'
     runs-on: macos-15
     timeout-minutes: 90
     environment: desktop-release

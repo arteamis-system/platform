@@ -8,7 +8,7 @@ inputs:
   project:
     required: true
   environment:
-    description: staging | production
+    description: production
     required: true
   path:
     description: Infisical folder path within the project.
@@ -25,12 +25,18 @@ runs:
     - name: Resolve secret source
       id: source
       shell: bash
+      env:
+        DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
       run: |
+        if [[ "$DEPLOY_ENVIRONMENT" != "production" ]]; then
+          echo "::error::Only production secret resolution is supported." >&2
+          exit 1
+        fi
         if [[ -n "${INFISICAL_CLIENT_ID:-}" && -n "${INFISICAL_CLIENT_SECRET:-}" ]]; then
           echo "available=true" >>"$GITHUB_OUTPUT"
         else
           echo "available=false" >>"$GITHUB_OUTPUT"
-          echo "::notice::Infisical is not configured for this repo; falling back to GitHub Environment secrets for '${{ inputs.environment }}'."
+          echo "::notice::Infisical is not configured for this repo; falling back to GitHub Environment secrets for production."
         fi
 
     # Frontend / job-env case: export the secrets as environment variables for the
@@ -44,7 +50,7 @@ runs:
         client-id: ${{ env.INFISICAL_CLIENT_ID }}
         client-secret: ${{ env.INFISICAL_CLIENT_SECRET }}
         project-slug: ${{ inputs.project }}
-        env-slug: ${{ inputs.environment == 'production' && 'prod' || 'staging' }}
+        env-slug: prod
         secret-path: ${{ inputs.path }}
         export-type: env
 
@@ -59,7 +65,7 @@ runs:
         client-id: ${{ env.INFISICAL_CLIENT_ID }}
         client-secret: ${{ env.INFISICAL_CLIENT_SECRET }}
         project-slug: ${{ inputs.project }}
-        env-slug: ${{ inputs.environment == 'production' && 'prod' || 'staging' }}
+        env-slug: prod
         secret-path: ${{ inputs.path }}
         export-type: file
         file-output-path: ${{ inputs.export_to_env_file }}

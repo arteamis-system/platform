@@ -25,8 +25,7 @@ module "{{ project }}" {
   gcp_zone       = "{{ gcp_zone }}"
 {% endif %}
   vm = {
-    size         = "{{ vm_size }}"
-    staging_size = "{{ vm_staging_size }}"
+    size = "{{ vm_size }}"
   }
 
   deploy_public_key = var.deploy_public_key

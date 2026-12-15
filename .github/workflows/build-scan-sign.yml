@@ -2,7 +2,7 @@ name: build-scan-sign
 
 # Gate 3: supply chain. An image leaves this workflow scanned, inventoried and
 # signed, or it does not leave at all. Built once per commit and re-tagged for
-# later environments, so production runs the exact bytes staging tested.
+# production using the existing digest.
 
 on:
   workflow_call:
@@ -32,6 +32,7 @@ permissions:
 jobs:
   build:
     name: build · scan · sign
+    if: inputs.environment == 'production'
     runs-on: ${{ fromJSON(format(github.repository == 'arteamis-system/platform' && '["ubuntu-24.04"]' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '["ubuntu-24.04"]' || vars.ARTEAMIS_CI_RUNNERS || '["ubuntu-24.04"]', github.run_id)) }}
     timeout-minutes: 45
     outputs:

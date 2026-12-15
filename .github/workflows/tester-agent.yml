@@ -1,7 +1,7 @@
 name: tester-agent
 
 # The autonomous tester (FR-14–19). Two run models share this one workflow:
-#   soak    — invoked by the dispatcher after a staging deploy; may block promotion
+#   soak    — standalone legacy test mode
 #   monitor — invoked by each repo's generated monitor.yml on a cron; never gates
 
 on:

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Provision short-lived Docker workers for the approved Woodpecker CI queue."""
+import backend_cd
 import argparse
 import base64
 import datetime
@@ -7,6 +8,7 @@ import fcntl
 import hashlib
 import json
 import pathlib
+import re
 import subprocess
 import urllib.error
 import urllib.request
@@ -20,6 +22,16 @@ COMPONENT = "woodpecker-queue"
 REPO_LABEL = "woodpecker-ci.org/repo-id"
 EVENT_LABEL = "woodpecker-ci.org/event"
 BRANCH_LABEL = "woodpecker-ci.org/commit-branch"
+DEFAULT_EVENTS = ("pull_request", "push", "manual")
+METADATA = "pull_request_metadata"
+BACKEND = (3, "arteamis-system/backend")
+WEB = (4, "arteamis-system/web")
+# Bind each step to its direct dependencies and check transitive gates again.
+RELEASES = {
+    "backend-image": (BACKEND, "image", ("checks",), ()),
+    "backend-release": (BACKEND, "release", ("image",), ("checks",)),
+    "web-release": (WEB, "release", ("pr", "security"), ()),
+}
 GOL_RELEASES = {
     "gol-website-release": ("Gol-Network/website", "GOLWoodpeckerWebsiteRelease", "linux/amd64"),
     "gol-app-release": ("Gol-Network/app", "GOLWoodpeckerAppRelease", "linux/arm64"),
@@ -62,7 +74,47 @@ def tags(vm):
     return {tag["Key"]: tag["Value"] for tag in vm.get("Tags", ())}
 
 
-def approved_task(config, task):
+def approved_release(config, token, task, identity):
+    labels = task["labels"]
+    repo, name, dependencies, previous = RELEASES[labels["runner_task"]]
+    event = labels[EVENT_LABEL]
+    number = task.get("pipeline_number")
+    if (
+        identity != repo or task.get("name") != name
+        or event not in (("push", "manual") if repo == WEB else ("push",))
+        or labels.get(BRANCH_LABEL) != "main"
+        or not isinstance(number, int) or number <= 0
+        or labels.get("pipeline_number") != str(number)
+        or task.get("run_on") != ["success"]
+        or not task.get("dep_status")
+        or set(task["dep_status"].values()) != {"success"}
+        or not token
+    ):
+        return False
+    pipeline = request(config, token, f"repos/{repo[0]}/pipelines/{number}")
+    if (
+        pipeline.get("number") != number or pipeline.get("id") != task.get("pipeline_id")
+        or not pipeline.get("id") or pipeline.get("status") != "running"
+        or pipeline.get("event") != event or pipeline.get("from_fork")
+        or pipeline.get("branch") != "main" or pipeline.get("ref") != "refs/heads/main"
+        or not re.fullmatch("[0-9a-f]{40}", pipeline.get("commit") or "")
+    ):
+        return False
+    rows = pipeline.get("workflows") or []
+    workflows = {row["name"]: row for row in rows}
+    current = workflows.get(name, {})
+    gates = dependencies + previous
+    if (
+        len(workflows) != len(rows) or current.get("state") != "pending"
+        or str(current.get("id")) != task["id"]
+        or any(workflows.get(gate, {}).get("state") != "success" for gate in gates)
+    ):
+        return False
+    expected = {str(workflows[gate]["id"]): "success" for gate in dependencies}
+    return task["dep_status"] == expected and set(task.get("dependencies") or ()) == expected.keys()
+
+
+def approved_task(config, task, token=None):
     labels = task.get("labels", {})
     repo = config["repos"].get(str(task["repo_id"]))
     task_class = labels.get("runner_task")
@@ -78,17 +130,46 @@ def approved_task(config, task):
         or task.get("name") != "release-production"
     ):
         return False
-    return (
+    if not (
         repo is not None
         and labels.get("woodpecker-ci.org/repo-full-name") == repo["name"]
         and labels.get(REPO_LABEL) == str(task["repo_id"])
         and labels.get("qualification") == "linux-pilot"
         and labels.get("platform") == platform
-        and event in {"pull_request", "push", "manual"}
-        and task_class in repo["classes"]
-        and task_class in CAPACITY
-        and event in repo.get("class_events", {}).get(task_class, ("pull_request", "push", "manual"))
-    )
+        and task_class in repo["classes"] and task_class in CAPACITY
+    ):
+        return False
+    events = repo.get("class_events", {}).get(task_class, list(DEFAULT_EVENTS))
+    if not isinstance(events, list) or event not in events:
+        return False
+    identity = (task["repo_id"], repo["name"])
+    if event == METADATA:
+        return (
+            labels.get(BRANCH_LABEL) in {"main", "dev", "next"}
+            and (
+                (identity == WEB and task_class == "web-test" and task.get("name") in {"pr", "security"})
+                or (identity == BACKEND and task_class == "backend-qualification" and task.get("name") == "checks")
+            )
+        )
+    if event not in DEFAULT_EVENTS:
+        return False
+    if task_class in RELEASES:
+        return task_class in repo.get("class_events", {}) and approved_release(config, token, task, identity)
+    return True
+
+
+def agent_filters(metadata):
+    # Woodpecker v3.21 drops internal labels after processing mandatory (!) matches.
+    filters = {"!" + REPO_LABEL: metadata["RepoId"], "!" + EVENT_LABEL: metadata["Event"],
+               "!runner_task": metadata["RunnerTask"], "!qualification": "linux-pilot"}
+    if metadata["RunnerTask"] in RELEASES:
+        filters["!" + BRANCH_LABEL] = "main"
+        filters["!pipeline_number"] = metadata["PipelineNumber"]
+    if metadata["RunnerTask"] in GOL_RELEASES:
+        filters["!" + BRANCH_LABEL] = "main"
+    if metadata["Event"] == METADATA:
+        filters["!" + BRANCH_LABEL] = metadata["TargetBranch"]
+    return filters
 
 
 def finish_blocked_desktop_release(config, token, task):
@@ -144,6 +225,10 @@ def launch(config, task):
         "RepoId": str(task["repo_id"]),
         "Event": task["labels"][EVENT_LABEL],
     }
+    if task_class in RELEASES:
+        metadata["PipelineNumber"] = str(task["pipeline_number"])
+    if metadata["Event"] == METADATA:
+        metadata["TargetBranch"] = task["labels"][BRANCH_LABEL]
     spec = {
         "ImageId": config["release_arm64_ami"] if architecture == "linux/arm64" else config["ami"],
         "InstanceType": capacity["instance_type"],
@@ -227,11 +312,10 @@ def activate(config, token, state, vm, agents):
     if not ready:
         if existing is not None:
             request(config, token, f"agents/{existing['id']}", "DELETE")
-        vm_tags = tags(vm)
-        filters = {REPO_LABEL: vm_tags["RepoId"], EVENT_LABEL: vm_tags["Event"]}
-        if vm_tags["RunnerTask"] in GOL_RELEASES:
-            filters[BRANCH_LABEL] = "main"
-        agent = request(config, token, "agents", "POST", {"name": agent_name, "filters": filters})
+        agent = request(config, token, "agents", "POST", {
+            "name": agent_name,
+            "filters": agent_filters(tags(vm)),
+        })
         credential = agent["token"]
         if len(base64.b32decode(credential)) != 32:
             raise ValueError("Unexpected agent token format")
@@ -242,6 +326,16 @@ def activate(config, token, state, vm, agents):
         config_data = (f"WOODPECKER_AGENT_SECRET={credential}\n"
                        f"WOODPECKER_SERVER={config['agent_endpoint']}\n"
                        f"WOODPECKER_HOSTNAME={agent_name}\n")
+        metadata = tags(vm)
+        if metadata.get("RunnerTask") in backend_cd.ROLES:
+            try:
+                config_data += backend_cd.provision(
+                    lambda route: request(config, token, route), metadata, ssh, agent["id"])
+            except (backend_cd.Denied, OSError, ValueError, LookupError, TypeError,
+                    subprocess.SubprocessError):
+                print(f"Backend admission denied for {identity}", flush=True)
+                request(config, token, f"agents/{agent['id']}", "DELETE")
+                return
         subprocess.run(
             ssh + ["sudo -n install -m 0600 /dev/stdin /opt/woodpecker-agent/agent.env"],
             input=config_data.encode(), timeout=20, check=True,
@@ -288,6 +382,7 @@ def reconcile(config, token, state):
     managed = instances(config)
     agents = request(config, token, "agents") or []
     now = datetime.datetime.now(datetime.timezone.utc)
+    pending = {job["id"]: job for job in queue.get("pending") or ()}
     queued_ids = {job["id"] for group in ("pending", "waiting_on_deps", "running")
                   for job in queue.get(group) or ()}
     working_agents = {job["agent_id"] for job in queue.get("running") or ()}
@@ -309,10 +404,39 @@ def reconcile(config, token, state):
         assigned = any(agent["name"] == f"{COMPONENT}-{identity}" and agent["id"] in working_agents
                        for agent in agents)
         superseded = tags(vm)["QueueTask"] not in queued_ids and not assigned
+        # The image guest stays up briefly after its one workflow, so collect before retirement.
+        if (state_name == "running" and superseded and tags(vm).get("RunnerTask") == "backend-image"
+                and tags(vm).get("AgentStarted") == "yes" and age < datetime.timedelta(minutes=90)):
+            try:
+                agent, = [a for a in agents if a["name"] == f"{COMPONENT}-{identity}"]
+                ssh = worker_ssh(config, state, vm)
+                if not ssh:
+                    continue
+                backend_cd.collect(lambda route: request(config, token, route),
+                                   tags(vm), ssh, agent["id"])
+            except (backend_cd.Denied, OSError, ValueError, LookupError, TypeError,
+                    subprocess.SubprocessError):
+                print(f"Backend receipt unavailable for {identity}", flush=True)
+                continue
+            aws("ec2", "terminate-instances", "--instance-ids", identity)
+            continue
         if age >= datetime.timedelta(minutes=100) or (superseded and age >= datetime.timedelta(minutes=3)):
             aws("ec2", "terminate-instances", "--instance-ids", identity)
             print(f"Requested retirement for {identity}", flush=True)
         elif state_name == "running" and not queue.get("paused"):
+            metadata = tags(vm)
+            if metadata.get("RunnerTask") in RELEASES and metadata.get("AgentStarted") != "yes":
+                # A pipeline can be canceled or superseded while the guest boots.
+                task = pending.get(metadata["QueueTask"])
+                if not metadata.get("PipelineNumber") or not task or not approved_task(config, task, token):
+                    continue
+                if not all(
+                    task["labels"].get(key[1:]) == value for key, value in agent_filters(metadata).items()
+                ):
+                    continue
+            if metadata.get("RunnerTask") == "backend-release":
+                if not backend_cd.available(metadata["PipelineNumber"]):
+                    continue
             activate(config, token, state, vm, agents)
     terminating_ids = {vm["InstanceId"] for vm in managed if vm["State"]["Name"] != "terminated"}
     for receipt in state.glob("i-*.json"):
@@ -336,7 +460,10 @@ def reconcile(config, token, state):
     available = max(0, config["max_workers"] - len(live))
     for task in queue.get("pending") or ():
         finish_blocked_desktop_release(config, token, task)
-        if available and task["id"] not in consumed and approved_task(config, task):
+        if task.get("labels", {}).get("runner_task") == "backend-release":
+            if not backend_cd.available(str(task.get("pipeline_number"))):
+                continue
+        if available and task["id"] not in consumed and approved_task(config, task, token):
             launch(config, task)
             consumed.add(task["id"])
             available -= 1

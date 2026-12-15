@@ -81,7 +81,7 @@ soak_gate_on="$(yq -r '.test.tester_agent.soak.gate_on // ["functional_high","la
 
 monitor_enabled="$(q '.test.tester_agent.monitor.enabled' 'false')"
 monitor_schedule="$(q '.test.tester_agent.monitor.schedule' '0 */6 * * *')"
-monitor_target="$(q '.test.tester_agent.monitor.target' 'staging')"
+monitor_target="$(q '.test.tester_agent.monitor.target' '')"
 
 # --- findings routing (TRD §8) ------------------------------------------------
 issues_repo="$(q '.report.issues.repo' 'self')"
@@ -149,7 +149,7 @@ url=""
 mirror_branch=""
 if [[ "$EVENT_NAME" == "push" || "$EVENT_NAME" == "workflow_dispatch" ]]; then
   while IFS= read -r env; do
-    if [[ -z "$env" ]]; then continue; fi
+    if [[ "$env" != "production" ]]; then continue; fi
     branch="$(q ".deploy.environments.${env}.branch" '')"
     trigger="$(q ".deploy.environments.${env}.trigger" 'push')"
     if [[ "$branch" != "$REF_NAME" ]]; then continue; fi
@@ -186,12 +186,8 @@ if [[ -n "$environment" && "$target" != "none" ]]; then
   fi
 fi
 
-# Soak runs only against staging, only when both the agent and soak are enabled,
-# and only when this ref actually deployed something to test.
+# Retain the legacy output for pinned consumers. Production never runs soak.
 should_soak=false
-if [[ "$tester_enabled" == "true" && "$soak_enabled" == "true" && "$should_deploy" == "true" && "$environment" == "staging" ]]; then
-  should_soak=true
-fi
 
 emit project "$project"
 emit component "$component"

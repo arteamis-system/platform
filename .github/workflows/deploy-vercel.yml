@@ -9,7 +9,7 @@ on:
     inputs:
       project:     { type: string, required: true }
       component:   { type: string, required: true }
-      environment: { type: string, required: true } # staging | production
+      environment: { type: string, required: true }
       url:         { type: string, required: false, default: "" }
       alias:
         description: Optional domain to point at this deployment.
@@ -24,6 +24,7 @@ permissions:
 jobs:
   deploy:
     name: deploy ${{ inputs.component }} → ${{ inputs.environment }}
+    if: inputs.environment == 'production'
     runs-on: ${{ fromJSON(format(github.repository == 'arteamis-system/platform' && '["ubuntu-24.04"]' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '["ubuntu-24.04"]' || vars.ARTEAMIS_CI_RUNNERS || '["ubuntu-24.04"]', github.run_id)) }}
     timeout-minutes: 45
     environment:
@@ -55,18 +56,6 @@ jobs:
 
       - run: npm install --global vercel@latest
 
-      # Vercel calls a non-production deployment "preview".
-      - name: Resolve Vercel target
-        id: target
-        run: |
-          if [[ "${{ inputs.environment }}" == "production" ]]; then
-            echo "target=production" >>"$GITHUB_OUTPUT"
-            echo "prod_flag=--prod" >>"$GITHUB_OUTPUT"
-          else
-            echo "target=preview" >>"$GITHUB_OUTPUT"
-            echo "prod_flag=" >>"$GITHUB_OUTPUT"
-          fi
-
       # Runtime configuration is reconciled from the secrets manager on every
       # deploy, so the Vercel dashboard is a projection of source control rather
       # than a place where configuration quietly diverges.
@@ -77,15 +66,15 @@ jobs:
           environment: ${{ inputs.environment }}
 
       - name: Pull project settings
-        run: vercel pull --yes --environment=${{ steps.target.outputs.target }} --token="$VERCEL_TOKEN"
+        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
 
       - name: Build
-        run: vercel build ${{ steps.target.outputs.prod_flag }} --token="$VERCEL_TOKEN"
+        run: vercel build --prod --token="$VERCEL_TOKEN"
 
       - name: Deploy prebuilt output
         id: deploy
         run: |
-          url=$(vercel deploy --prebuilt ${{ steps.target.outputs.prod_flag }} --token="$VERCEL_TOKEN")
+          url=$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")
           echo "url=$url" >>"$GITHUB_OUTPUT"
           echo "Deployed to $url"
 
@@ -102,7 +91,7 @@ jobs:
             echo ""
             echo "| | |"
             echo "|---|---|"
-            echo "| target | \`${{ steps.target.outputs.target }}\` |"
+            echo "| target | \`production\` |"
             echo "| deployment | ${{ steps.deploy.outputs.url }} |"
             if [[ -n "${{ inputs.alias }}" ]]; then echo "| alias | https://${{ inputs.alias }} |"; fi
           } >>"$GITHUB_STEP_SUMMARY"

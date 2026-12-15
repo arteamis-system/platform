@@ -72,9 +72,6 @@ deploy:
     path: /health
     port: 8000
   environments:
-    staging:
-      branch: deploy/staging
-      url: https://ai.staging.tasmil.dev
     production:
       branch: deploy/prod
       url: https://ai.tasmil.dev
@@ -86,13 +83,13 @@ deploy:
 name: CI/CD
 on:
   push:
-    branches: [main, deploy/staging, deploy/prod]
+    branches: [main, deploy/prod]
   pull_request:
   workflow_dispatch:
 
 jobs:
   pipeline:
-    uses: devsecops-playground-org/platform/.github/workflows/_dispatch.yml@v1
+    uses: arteamis-system/platform/.github/workflows/_dispatch.yml@06aa504129699852db02604d0d976dce62f770ac
     permissions:
       contents: read
       packages: write
@@ -167,7 +164,7 @@ Two tiers. Neither of them is "paste a key into a repo".
 **Cloud access is keyless.** Workflows request a short-lived OIDC token from
 GitHub and exchange it for temporary cloud credentials. The trust policy lives in
 the cloud and is scoped to `repo:devsecops-playground-org/<repo>:environment:production`,
-so a staging run cannot touch production infrastructure.
+so only approved production jobs can access production infrastructure.
 
 **Application secrets come from a manager.** `inject-secrets` pulls them from
 Infisical, scoped by project and environment. Where Infisical is not configured,
@@ -175,7 +172,7 @@ the platform falls back to GitHub Environment secrets.
 
 **Environments are the enforcement point.** Secret names are identical in every
 repo — `VM_HOST`, `VM_USER`, `VM_SSH_KEY`, `VERCEL_TOKEN` — and are scoped to the
-`staging` or `production` environment. Production carries a required reviewer, so
+`production` environment. Production carries a required reviewer, so
 a push to `deploy/prod` pauses for a human before anything changes.
 
 | secret | scope | needed by |
@@ -205,8 +202,7 @@ to dangling layers for the same reason.
 ## Promotion
 
 An image is built once per commit. When that commit reaches `deploy/prod`, the
-build stage finds the existing digest and re-tags it rather than rebuilding, so
-production runs exactly the bytes that passed staging.
+build stage reuses the scanned and signed image digest for that commit.
 
 ---
 
