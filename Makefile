@@ -3,6 +3,7 @@
 check:
 	node scripts/check-pstack.mjs
 	node --test scripts/*.node-tests.mjs
+	python3 -B -m unittest discover -s environments/woodpecker-linux-runner
 	git diff --check
 	@if command -v actionlint >/dev/null 2>&1; then \
 		echo "Running actionlint..."; \
