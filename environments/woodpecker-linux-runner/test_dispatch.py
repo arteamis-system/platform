@@ -37,6 +37,30 @@ class Routing(unittest.TestCase):
                 config["repos"][str(task["repo_id"])].pop("class_events")
                 self.assertFalse(d.approved_task(config, task, "fixture"))
 
+    def test_direct_backend_release_only(self):
+        config, task, pipeline = fixture()
+        # Do not derive the expected graph from the dispatcher policy.
+        pipeline["workflows"] = [
+            {"id": 1, "name": "checks", "state": "success"},
+            {"id": 2, "name": "image", "state": "success"},
+            {"id": 99, "name": "release", "state": "pending"},
+        ]
+        task.update(dependencies=["2"], dep_status={"2": "success"})
+        with patch.object(d, "request", return_value=pipeline):
+            self.assertTrue(d.approved_task(config, task, "fixture"))
+            pipeline["workflows"][1]["state"] = "skipped"
+            self.assertFalse(d.approved_task(config, task, "fixture"))
+            pipeline["workflows"][1]["state"] = "success"
+            pipeline["workflows"].append({"id": 3, "name": "staging", "state": "success"})
+            task.update(dependencies=["3"], dep_status={"3": "success"})
+            self.assertFalse(d.approved_task(config, task, "fixture"))
+            repo = config["repos"]["3"]
+            repo["classes"].append("backend-staging")
+            repo["class_events"]["backend-staging"] = ["push"]
+            task["labels"]["runner_task"] = "backend-staging"
+            self.assertFalse(d.approved_task(config, task, "fixture"))
+            self.assertNotIn("backend-staging", d.CAPACITY)
+
     def test_untrusted_event_even_when_misconfigured(self):
         for event in ("manual", "pull_request", d.METADATA, "tag", "deployment"):
             config, task, _ = fixture(event=event)

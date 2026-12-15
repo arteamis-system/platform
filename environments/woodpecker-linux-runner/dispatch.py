@@ -28,8 +28,7 @@ WEB = (4, "arteamis-system/web")
 # Bind each step to its direct dependencies and check transitive gates again.
 RELEASES = {
     "backend-image": (BACKEND, "image", ("checks",), ()),
-    "backend-staging": (BACKEND, "staging", ("image",), ("checks",)),
-    "backend-release": (BACKEND, "release", ("staging",), ("checks", "image")),
+    "backend-release": (BACKEND, "release", ("image",), ("checks",)),
     "web-release": (WEB, "release", ("pr", "security"), ()),
 }
 
