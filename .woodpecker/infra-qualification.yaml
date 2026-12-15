@@ -1,11 +1,20 @@
 when:
-  - event: [pull_request, push, manual]
+  - event: pull_request
+  - event: [push, manual]
     branch: main
 
 labels:
   platform: linux/amd64
   qualification: linux-pilot
   runner_task: checks
+
+# Internal action pins must resolve in historical commits.
+clone:
+  git:
+    image: docker.io/woodpeckerci/plugin-git:2.12.1
+    settings:
+      depth: 0
+      partial: false
 
 steps:
   - name: dispatcher-syntax
@@ -14,12 +23,94 @@ steps:
       - python -m py_compile environments/woodpecker-linux-runner/dispatch.py environments/woodpecker-linux-runner/r2-cache.py
       - python -B -m unittest discover -s environments/woodpecker-linux-runner -v
       - python -m json.tool environments/woodpecker-linux-runner/capacity.json > /dev/null
-  - name: terraform
-    image: hashicorp/terraform:1.9.8
+
+  - name: workflow-and-manifest-checks
+    image: python:3.12-bookworm
     commands:
-      - terraform fmt -check environments/woodpecker-pilot
-      - terraform fmt -check environments/woodpecker-linux-runner
-      - terraform -chdir=environments/woodpecker-pilot init -backend=false -input=false
-      - terraform -chdir=environments/woodpecker-pilot validate -no-color
-      - terraform -chdir=environments/woodpecker-linux-runner init -backend=false -input=false
-      - terraform -chdir=environments/woodpecker-linux-runner validate -no-color
+      - python scripts/check_internal_pins.py
+      - apt-get update -qq && apt-get install -y --no-install-recommends shellcheck
+      - curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o /tmp/actionlint.tgz
+      - tar -C /tmp -xzf /tmp/actionlint.tgz actionlint
+      - /tmp/actionlint -color -shellcheck=
+      - shellcheck actions/*/*.sh ops/*.sh ci-runner/bake.sh scripts/test-manifest.sh
+      - bash -n ci-runner/bake.sh
+      - bash -n ops/restore-backup.sh
+      - curl -fsSL https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64 -o /usr/local/bin/yq
+      - chmod +x /usr/local/bin/yq
+      - bash scripts/test-manifest.sh
+      - python -m pip install PyYAML==6.0.3
+      - python -m unittest discover -s actions/docs-check
+      - python -m unittest discover -s ops
+      - python ops/check-compose.py environments/production/backend.compose.yml
+
+  - name: production-compose-config
+    image: docker:28-cli
+    commands:
+      - mkdir /tmp/fixture
+      - cp environments/production/backend.compose.yml /tmp/fixture/compose.yml
+      - cd /tmp/fixture
+      - touch .env .env.infra
+      - docker compose --env-file /dev/null -f compose.yml config --no-env-resolution --no-path-resolution --format json > /tmp/stack.json
+
+  - name: ci-runner
+    image: python:3.12-bookworm
+    commands:
+      - python -m pip install -r ci-runner/requirements-dev.txt
+      - python -m unittest discover -s ci-runner
+      - python ci-runner/stack.py
+      - python ci-runner/setup_policy.py
+      - python ci-runner/alerts.py
+      - cfn-lint --region ap-southeast-1 --template ci-runner/generated/foundation.json ci-runner/generated/runtime-preview.json ci-runner/generated/admin-bootstrap.json ci-runner/generated/admin-alerts.json
+      - curl -fsSL https://github.com/sigstore/cosign/releases/download/v3.1.3/cosign-linux-amd64 -o /usr/local/bin/cosign
+      - chmod +x /usr/local/bin/cosign
+      - python ci-runner/check_signing_canary.py
+      - python ci-runner/provision.py package
+
+  # Use the packaged Linux wheels directly in the pinned Lambda runtime.
+  - name: lambda-imports-and-rsa
+    image: public.ecr.aws/lambda/python:3.12@sha256:3856536f53e945debf4c90d0ff301cbaa837c07a4ab9b0e2c102c6e54ceb9762
+    entrypoint:
+      - /var/lang/bin/python3.12
+      - -c
+      - |
+        import sys
+        sys.path.insert(0, "ci-runner/.build/package")
+        import controller, pool, reaper, yaml
+        from cryptography.hazmat.primitives.asymmetric import rsa, padding
+        from cryptography.hazmat.primitives import hashes
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        signature = key.sign(b"arteamis", padding.PKCS1v15(), hashes.SHA256())
+        key.public_key().verify(signature, b"arteamis", padding.PKCS1v15(), hashes.SHA256())
+
+  - name: tester-agent-and-findings
+    image: node:22-bookworm
+    commands:
+      - npm ci --prefix tester-agent --no-audit --no-fund
+      - npm run --prefix tester-agent typecheck
+      - npm run --prefix tester-agent test:ci
+      - npm run --prefix tester-agent build
+      - (cd actions/report-findings && node --test)
+      - npm install --no-save ajv@8
+      - node policy/schemas/validate.mjs
+
+  - name: git-ui
+    image: node:22-bookworm
+    commands:
+      - apt-get update -qq && apt-get install -y --no-install-recommends python3
+      - bash -n git-ui.sh
+      - npm ci --prefix dev-tools/git-ui --no-audit --no-fund
+      - node --test dev-tools/git-ui/*.test.mjs
+      - python3 dev-tools/git-ui/test-image-previews.py
+      - node dev-tools/git-ui/start.mjs --repo . --list
+
+  - name: terraform
+    image: hashicorp/terraform:1.14.0
+    commands:
+      - terraform fmt -check -recursive modules/ environments/
+      - export TF_PLUGIN_CACHE_DIR=/tmp/terraform-provider-cache
+      - mkdir -p "$TF_PLUGIN_CACHE_DIR"
+      - |
+        for dir in modules/*/ environments/*/; do
+          terraform -chdir="$dir" init -backend=false -input=false
+          terraform -chdir="$dir" validate -no-color
+        done

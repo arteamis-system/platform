@@ -50,7 +50,7 @@ make verify
 
 `make verify` runs `make check` followed by `(cd actions/report-findings && node --test)`.
 
-When touching specific subsystems, also run the matching local `selftest.yml` checks:
+When touching specific subsystems, also run the matching local `.woodpecker/infra-qualification.yaml` checks:
 
 - **Internal workflow/action pins:** `python3 scripts/check_internal_pins.py`
 - **Documentation checker / ops:** `python3 -m unittest discover -s actions/docs-check -p 'test_*.py'`
@@ -59,15 +59,14 @@ When touching specific subsystems, also run the matching local `selftest.yml` ch
 - **Report schema:** `node policy/schemas/validate.mjs` (requires Ajv 8)
 - **Terraform modules:** `terraform init -backend=false -input=false && terraform validate` inside
   each touched `modules/<name>/` (local validation only; never run cloud plan/apply)
-- **Manifest parser:** reproduce the `actions/load-manifest/parse.sh` cases from
-  `.github/workflows/selftest.yml` using mikefarah `yq` v4
+- **Manifest parser:** run `bash scripts/test-manifest.sh` using mikefarah `yq` v4
 
 ## 5. Two-step SHA-pinned workflow releases
 
 Shared workflows in `platform` are production dependencies for every caller (`backend`, `web`,
 `desktop`, `landing`, `product`). Follow the two-step release sequence:
 
-1. **Merge component changes first:** land workflow/action changes on `main` and confirm `selftest`
+1. **Merge component changes first:** land workflow/action changes on `main` and confirm Woodpecker `infra-qualification`
    passes.
 2. **Repoint internal SHA pins in a second change:** update `_dispatch.yml`'s internal `uses:` (and
    nested action pins) to that exact 40-character `main` commit SHA, verify with
