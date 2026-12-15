@@ -28,6 +28,35 @@ def fixture(runner="backend-release", event="push"):
 
 
 class Routing(unittest.TestCase):
+    def test_gol_routes_stay_isolated(self):
+        for product, architecture in (("website", "amd64"), ("app", "arm64"), ("platform", "arm64")):
+            runner = f"gol-{product}-release"
+            name = f"Gol-Network/{product}"
+            labels = {"runner_task": runner, d.EVENT_LABEL: "push", d.REPO_LABEL: "77",
+                      d.BRANCH_LABEL: "main", "qualification": "linux-pilot",
+                      "platform": f"linux/{architecture}", "woodpecker-ci.org/repo-full-name": name}
+            task = {"id": "15", "repo_id": 77, "name": "release-production", "labels": labels}
+            config = dict.fromkeys(("dispatcher", "subnet", "security_group", "key_name", "root_device"), "fixture")
+            config.update(ami="amd64", repos={"77": {"name": name, "classes": [runner]}})
+            self.assertEqual(d.approved_task(config, task), architecture == "amd64")
+            config["release_arm64_ami"] = "arm64"
+            self.assertTrue(d.approved_task(config, task))
+            for key, value in ((d.BRANCH_LABEL, "dev"), (d.EVENT_LABEL, "manual"),
+                               ("platform", "other"), ("woodpecker-ci.org/repo-full-name", "other")):
+                with patch.dict(labels, {key: value}):
+                    self.assertFalse(d.approved_task(config, task))
+            self.assertFalse(d.approved_task(config, dict(task, name="checks")))
+            with patch.object(d, "aws", return_value={"Instances": [{"InstanceId": "i-gol"}]}) as aws:
+                d.launch(config, task)
+                spec = json.loads(aws.call_args.args[-1])
+            self.assertEqual(spec["ImageId"], architecture)
+            self.assertEqual(spec["IamInstanceProfile"]["Name"], f"GOLWoodpecker{product.title()}Release")
+            self.assertEqual(spec["MetadataOptions"]["HttpPutResponseHopLimit"], 2)
+            filters = d.agent_filters(d.tags(spec["TagSpecifications"][0]))
+            self.assertEqual(filters["!" + d.BRANCH_LABEL], "main")
+            self.assertEqual(filters["!runner_task"], runner)
+            self.assertNotIn("!pipeline_number", filters)
+
     def test_release_routes(self):
         for runner, event in [(r, "push") for r in d.RELEASES] + [("web-release", "manual")]:
             config, task, pipeline = fixture(runner, event)
@@ -113,6 +142,8 @@ class Routing(unittest.TestCase):
         with patch.object(d, "aws", return_value={"Instances": [{"InstanceId": "i-fixture"}]}) as aws:
             d.launch(config, task)
             spec = json.loads(aws.call_args.args[-1])
+        self.assertNotIn("IamInstanceProfile", spec)
+        self.assertEqual(spec["MetadataOptions"]["HttpPutResponseHopLimit"], 1)
         vm = {"Tags": spec["TagSpecifications"][0]["Tags"], "State": {"Name": "running"},
               "LaunchTime": d.datetime.datetime.now(d.datetime.timezone.utc).isoformat(), "InstanceId": "i-test"}
         filters = d.agent_filters(d.tags(vm))

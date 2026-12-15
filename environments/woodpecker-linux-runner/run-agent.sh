@@ -10,8 +10,15 @@ if [[ ! $task =~ ^[a-z]+(-[a-z]+)*$ ]]; then
 ' >&2
   exit 1
 fi
+backend_options=()
+case "$task" in
+  gol-app-release|gol-platform-release)
+    backend_options=(-e WOODPECKER_BACKEND_DOCKER_VOLUMES=/var/run/docker.sock:/var/run/docker.sock)
+    ;;
+esac
 docker run --rm --name woodpecker-agent \
   --env-file /opt/woodpecker-agent/agent.env \
+  "${backend_options[@]}" \
   -e WOODPECKER_BACKEND=docker \
   -e WOODPECKER_AGENT_SINGLE_WORKFLOW=true \
   -e WOODPECKER_MAX_WORKFLOWS=1 \

@@ -32,6 +32,11 @@ RELEASES = {
     "backend-release": (BACKEND, "release", ("image",), ("checks",)),
     "web-release": (WEB, "release", ("pr", "security"), ()),
 }
+GOL_RELEASES = {
+    "gol-website-release": ("Gol-Network/website", "GOLWoodpeckerWebsiteRelease", "linux/amd64"),
+    "gol-app-release": ("Gol-Network/app", "GOLWoodpeckerAppRelease", "linux/arm64"),
+    "gol-platform-release": ("Gol-Network/platform", "GOLWoodpeckerPlatformRelease", "linux/arm64"),
+}
 
 
 def request(config, token, route, method="GET", payload=None):
@@ -114,12 +119,23 @@ def approved_task(config, task, token=None):
     repo = config["repos"].get(str(task["repo_id"]))
     task_class = labels.get("runner_task")
     event = labels.get(EVENT_LABEL)
+    release = GOL_RELEASES.get(task_class)
+    platform = release[2] if release else "linux/amd64"
+    if release and (
+        (platform == "linux/arm64" and not config.get("release_arm64_ami"))
+        or repo is None
+        or repo["name"] != release[0]
+        or event != "push"
+        or labels.get(BRANCH_LABEL) != "main"
+        or task.get("name") != "release-production"
+    ):
+        return False
     if not (
         repo is not None
         and labels.get("woodpecker-ci.org/repo-full-name") == repo["name"]
         and labels.get(REPO_LABEL) == str(task["repo_id"])
         and labels.get("qualification") == "linux-pilot"
-        and labels.get("platform") == "linux/amd64"
+        and labels.get("platform") == platform
         and task_class in repo["classes"] and task_class in CAPACITY
     ):
         return False
@@ -149,6 +165,8 @@ def agent_filters(metadata):
     if metadata["RunnerTask"] in RELEASES:
         filters["!" + BRANCH_LABEL] = "main"
         filters["!pipeline_number"] = metadata["PipelineNumber"]
+    if metadata["RunnerTask"] in GOL_RELEASES:
+        filters["!" + BRANCH_LABEL] = "main"
     if metadata["Event"] == METADATA:
         filters["!" + BRANCH_LABEL] = metadata["TargetBranch"]
     return filters
@@ -193,6 +211,8 @@ def finish_blocked_desktop_release(config, token, task):
 def launch(config, task):
     task_class = task["labels"]["runner_task"]
     capacity = CAPACITY[task_class]
+    release = GOL_RELEASES.get(task_class)
+    architecture = release[2] if release else "linux/amd64"
     userdata = (DIRECTORY / "bootstrap.sh").read_text().replace("$" + "{runner_task}", task_class)
     launch_id = hashlib.sha256(f"{config['dispatcher']}/{task['id']}".encode()).hexdigest()
     metadata = {
@@ -210,7 +230,7 @@ def launch(config, task):
     if metadata["Event"] == METADATA:
         metadata["TargetBranch"] = task["labels"][BRANCH_LABEL]
     spec = {
-        "ImageId": config["ami"],
+        "ImageId": config["release_arm64_ami"] if architecture == "linux/arm64" else config["ami"],
         "InstanceType": capacity["instance_type"],
         "MinCount": 1,
         "MaxCount": 1,
@@ -222,7 +242,7 @@ def launch(config, task):
         }],
         "KeyName": config["key_name"],
         "InstanceInitiatedShutdownBehavior": "terminate",
-        "MetadataOptions": {"HttpTokens": "required", "HttpPutResponseHopLimit": 1},
+        "MetadataOptions": {"HttpTokens": "required", "HttpPutResponseHopLimit": 2 if release else 1},
         "BlockDeviceMappings": [{
             "DeviceName": config["root_device"],
             "Ebs": {"VolumeSize": capacity["disk_gib"], "VolumeType": "gp3",
@@ -235,6 +255,8 @@ def launch(config, task):
         "UserData": base64.b64encode(userdata.encode()).decode(),
         "ClientToken": launch_id,
     }
+    if release:
+        spec["IamInstanceProfile"] = {"Name": release[1]}
     if capacity["instance_type"].startswith("t3."):
         spec["CreditSpecification"] = {"CpuCredits": "standard"}
     vm = aws("ec2", "run-instances", "--cli-input-json", json.dumps(spec))["Instances"][0]
